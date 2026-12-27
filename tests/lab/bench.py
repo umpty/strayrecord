@@ -19,6 +19,7 @@ def run(*given: str) -> float:
 
 
 def measure() -> dict[str, float]:
+    assert sys.platform == "linux"
     starts = sorted(run("--version") for _ in range(STARTS))
     lines = [f"e{number} CNAME n{number}.azurewebsites.net." for number in range(MANY)]
     lines += [f"g{number} CNAME gone{number}.azurewebsites.net." for number in range(1000 - MANY)]
