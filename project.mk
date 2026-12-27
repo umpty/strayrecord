@@ -1,6 +1,6 @@
 LAB := strayrecord-lab
 
-.PHONY: lab lab-image bench
+.PHONY: lab lab-image bench guards
 
 lab-image: build
 	rm -rf build/lab
@@ -14,3 +14,6 @@ lab: lab-image
 
 bench: lab-image
 	docker run --rm --network none --cap-add NET_ADMIN --cpus 3 --memory 1g --pids-limit 256 $(LAB) bash /tests/lab/start.sh python -m tests.lab.bench
+
+guards:
+	uv run python -m tests.guards

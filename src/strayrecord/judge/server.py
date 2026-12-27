@@ -1,6 +1,7 @@
 """Judges name servers: whether they answer for the zone that is given to them."""
 
 import dns.flags
+import dns.name
 import dns.rcode
 import dns.rdatatype
 from dns.message import Message
@@ -9,12 +10,13 @@ from dns.name import Name
 from strayrecord.judge.name import look_at, missing
 from strayrecord.judge.world import World
 from strayrecord.model import Asked, Judgement, Record, bare, in_use, look_again, stray
-from strayrecord.resolve import find
+from strayrecord.resolve import denial, find
 from strayrecord.wire import NO_IPV6
 
 SOA = dns.rdatatype.SOA
 A = dns.rdatatype.A
 MOST_ADDRESSES = 6
+QUESTIONS = 2
 KNOWS_NOTHING = {dns.rcode.REFUSED, dns.rcode.NOTAUTH}
 
 
@@ -37,11 +39,19 @@ def is_server_of(message: Message, zone: Name) -> bool:
     return bool(message.flags & dns.flags.AA and find(message, zone, SOA))
 
 
-def says_no(message: Message) -> bool:
-    """A server that works and does not have the zone. A fault of the server is something else."""
+def says_no(message: Message, zone: Name) -> bool:
+    """A server that works and does not have the zone. A fault of the server is something else.
+
+    Some balancers answer for one name as its server and do not know what a zone is.
+    """
     if message.rcode() in KNOWS_NOTHING:
         return True
-    return message.rcode() in {dns.rcode.NOERROR, dns.rcode.NXDOMAIN}
+    if message.rcode() not in {dns.rcode.NOERROR, dns.rcode.NXDOMAIN}:
+        return False
+    if not message.flags & dns.flags.AA:
+        return True
+    above = denial(message, dns.name.root, zone)
+    return not message.answer and above is not None and above != zone
 
 
 def judge_server(world: World, record: Record, target: Name) -> Judgement:
@@ -60,19 +70,20 @@ def answers_for(world: World, zone: Name, server: Name, addresses: tuple[str, ..
     asked: list[Asked] = []
     good = bad = 0
     for address in addresses[:MOST_ADDRESSES]:
-        reply = world.resolver.wire.ask(address, zone, SOA, server)
-        if reply.asked.answer == NO_IPV6:
+        replies = [world.resolver.wire.ask(address, zone, SOA, server)]
+        if replies[0].asked.answer == NO_IPV6:
             continue
-        asked.append(reply.asked)
-        if reply.message and is_server_of(reply.message, zone):
+        if replies[0].message and is_server_of(replies[0].message, zone):
             good += 1
-        elif reply.message and says_no(reply.message):
-            bad += 1
+        else:
+            replies.append(world.resolver.wire.ask(address, zone, A, server))
+            bad += all(one.message and says_no(one.message, zone) for one in replies)
+        asked += [one.asked for one in replies]
     proof = tuple(asked)
     answers = " and ".join(sorted({one.answer for one in asked})) or NO_IPV6
-    if asked and good == len(asked):
+    if good and good == len(asked):
         return in_use(f"answers for {bare(zone)}", proof)
-    if not asked or bad < len(asked):
+    if not bad or good or bad * QUESTIONS < len(asked):
         return look_again(f"asked for {bare(zone)}, {bare(server)} says: {answers}", proof)
     why = f"{bare(server)} does not know the zone {bare(zone)}, it says: {answers}"
     if is_your_own(world, server, addresses):

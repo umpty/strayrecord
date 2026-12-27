@@ -18,6 +18,8 @@ from tests.internet import CLOUD, OWN, OWNER, TOPS, WEB, Resolver, answer_from, 
         ("a CNAME www.lapsed.org.", "lapsed.org does not exist"),
         ("a CNAME chained.trafficmanager.net.", "leads to gone.azurewebsites.net"),
         ("a CNAME nowhere", "nowhere.winkel.nl does not exist"),
+        ('a TXT "v=spf1 mx:b.winkel.nl -all"', "b.winkel.nl does not exist"),
+        ('a TXT "v=spf1 include:b.winkel.nl -all"', "b.winkel.nl does not exist"),
         ("a DNAME lapsed.org.", "lapsed.org does not exist"),
         ("a PTR www.lapsed.org.", "lapsed.org does not exist"),
         ("a MX 10 mail.lapsed.org.", "lapsed.org does not exist"),
@@ -60,6 +62,11 @@ def test_calls_a_record_stray_with_the_proof(shop: Shop, record: str, proof: str
         ("a LOC 52 22 23.000 N 4 53 32.000 E -2.00m 0.00m 10000m 10m", "are not judged"),
         ('a TXT "v=spf1 exists:%{i}.lapsed.org -all"', "macro"),
         ('a TXT "v=spf1 include:mail.google.com -all"', "no lists of senders"),
+        ('a TXT "v=spf1 foo:bar -all"', "receivers do not know it"),
+        ('a TXT "v=spf1 ip4:10.0.0.300 -all"', "not an address"),
+        ('a TXT "v=spf1 include:a..b -all"', "not a name"),
+        ('a TXT "v=DMARC1; rua=mailto:x@a..b"', "not a name"),
+        ("a NS supplier.nl.", "without an address to ask"),
     ],
 )
 def test_wants_a_look_when_there_is_no_proof(shop: Shop, record: str, reason: str) -> None:
@@ -86,6 +93,8 @@ def test_wants_a_look_when_there_is_no_proof(shop: Shop, record: str, reason: st
         ('a TXT "v=STSv1; id=1"', "MTA-STS"),
         ('a CAA 0 issue "ca.example"', "certificates"),
         ("a HTTPS 1 . alpn=h2", "its own name"),
+        ('a TXT "v=spf1 mx:winkel.nl -all"', "every part of it exists"),
+        ("a MX 10 @", "in the zone, without an address"),
     ],
 )
 def test_says_what_nobody_can_see(shop: Shop, record: str, reason: str) -> None:
@@ -230,6 +239,19 @@ def test_addresses_are_only_stray_next_to_a_complete_list(shop: Shop) -> None:
     assert "not known whether your list is complete" in found["a A"]["why"]
 
 
+def test_a_network_that_is_partly_yours(shop: Shop) -> None:
+    options = ["--mine", "52.17.8.4", "--mine-is-complete"]
+    found = shop.verdict('a TXT "v=spf1 ip4:52.17.8.0/24 -all"', *options)
+    assert "only a part of it is in your list" in found["why"]
+
+
+def test_a_name_in_the_list_that_is_not_on_the_internet(shop: Shop) -> None:
+    found = shop.verdict("a CNAME gone.azurewebsites.net.", "--mine", "gone.azurewebsites.net")
+    assert (found["verdict"], found["settled"]) == ("not certain", True)
+    chain = shop.verdict("a CNAME chained.trafficmanager.net.", "--mine", "*.trafficmanager.net")
+    assert (chain["verdict"], chain["settled"]) == ("not certain", False)
+
+
 def test_addresses_outside_a_complete_list(shop: Shop) -> None:
     records = (
         "a A 52.17.8.4\nb A 91.198.174.192\nc A 172.64.0.1\nd AAAA 2a00:1450::1\n"
@@ -261,12 +283,57 @@ def test_a_server_below_its_own_zone_is_found_by_the_address_in_the_zone(shop: S
     assert not found["a NS"]["settled"]
 
 
+def test_a_list_of_senders_that_cannot_be_read_now(shop: Shop) -> None:
+    for address in CLOUD:
+        shop.internet.servers[address] = is_silent
+    found = shop.verdict('a TXT "v=spf1 include:_spf.supplier.nl -all"')
+    assert (found["verdict"], found["settled"]) == ("not certain", False)
+    assert "no answer" in found["why"]
+
+
+def test_a_record_outside_the_zone_is_named(shop: Shop) -> None:
+    assert "lies outside the zone" in shop.verdict("a.other.nl. A 1.2.3.4")["why"]
+
+
 def test_a_failing_server_is_not_stray(shop: Shop) -> None:
     shop.internet.servers["205.251.196.1"] = fails
     shop.internet.zone("awsdns-01.com.", CLOUD, "bad A 205.251.196.1\n")
     found = shop.verdict("a NS bad.awsdns-01.com.")
     assert (found["verdict"], found["settled"]) == ("not certain", False)
     assert "SERVFAIL" in found["why"]
+
+
+def test_a_balancer_that_knows_no_zones_is_not_stray(shop: Shop) -> None:
+    def balancer(query: Message) -> Message:
+        reply = answer_from({}, query)
+        if dns.rdatatype.to_text(query.question[0].rdtype) == "A":
+            reply = dns.message.make_response(query)
+            reply.flags |= dns.flags.AA
+            reply.answer.append(dns.rrset.from_text(query.question[0].name, 1, "IN", "A", WEB))
+        return reply
+
+    shop.internet.servers["205.251.196.1"] = balancer
+    shop.internet.zone("awsdns-01.com.", CLOUD, "ns A 205.251.196.1\n")
+    found = shop.verdict("a NS ns.awsdns-01.com.")
+    assert (found["verdict"], found["settled"]) == ("not certain", False)
+
+
+def test_a_server_that_only_has_the_zone_above_is_stray(shop: Shop) -> None:
+    shop.internet.zone("winkel.nl.", CLOUD, "")
+    text = f"$ORIGIN winkel.nl.\n@ 60 SOA x h 1 2 3 4 5\n@ NS ns1.awsdns-01.com.\nother A {WEB}\n"
+    zone = dns.zone.from_text(text, origin="winkel.nl.", relativize=False)
+    shop.internet.zones[CLOUD[0]][dns.name.from_text("winkel.nl.")] = zone
+    found = shop.verdict("a NS ns1.awsdns-01.com.")
+    assert found["verdict"] == "stray"
+    assert "NXDOMAIN" in found["why"]
+
+
+def test_a_server_that_only_works_on_one_address(shop: Shop) -> None:
+    shop.internet.zone("awsdns-01.com.", CLOUD, f"ns A {CLOUD[0]}\nns A {OWNER[0]}\n")
+    findings = json.loads(shop.check("@ NS ns.awsdns-01.com.\n", "--json"))["findings"]
+    found = next(one for one in findings if one["to"] == "ns.awsdns-01.com")
+    assert (found["verdict"], found["settled"]) == ("not certain", False)
+    assert "REFUSED" in found["why"]
 
 
 def test_a_zone_that_only_the_own_resolver_finds(shop: Shop) -> None:
@@ -281,6 +348,13 @@ def test_a_zone_that_only_the_own_resolver_finds(shop: Shop) -> None:
 
     shop.internet.servers[OWN] = inside
     assert "resolver of this machine does find" in shop.verdict("a NS ns1.awsdns-01.com.")["why"]
+
+
+def test_a_network_that_answers_for_everybody_stops_every_question(shop: Shop) -> None:
+    shop.internet.servers["192.0.2.53"] = fails
+    records = 'a NS ns1.lapsed.org.\nb TXT "v=spf1 include:lapsed.org -all"\nc CNAME nowhere\n'
+    found = shop.verdicts(records)
+    assert all("in place of" in found[name]["why"] for name in ("a NS", "b TXT", "c CNAME"))
 
 
 def test_a_zone_that_is_not_on_the_internet(shop: Shop) -> None:

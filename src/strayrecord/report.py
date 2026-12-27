@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from strayrecord.clean import clean
+from strayrecord.clean import LONGEST_REASON, clean
 from strayrecord.model import Finding, Verdict, Zone, bare
 from strayrecord.run import order
 
@@ -77,8 +77,8 @@ def one_finding(finding: Finding) -> dict[str, object]:
         "to": finding.record.to,
         "verdict": judgement.verdict.value,
         "settled": judgement.settled,
-        "why": clean(judgement.why),
-        "part": judgement.part and clean(judgement.part),
+        "why": clean(judgement.why, LONGEST_REASON),
+        "part": judgement.part and clean(judgement.part, LONGEST_REASON),
         "claim": judgement.claim,
         "accepted": finding.accepted,
         "asked": [
@@ -132,7 +132,7 @@ def entry(finding: Finding, many: bool) -> Iterator[str]:
     judgement = finding.judgement
     place = f"  ({bare(finding.zone.name)})" if many else ""
     yield f"  {finding.name}  {finding.record.kind}  {finding.record.to}{place}"
-    yield f"      {clean(judgement.why)}"
+    yield f"      {clean(judgement.why, LONGEST_REASON)}"
     if judgement.claim:
         yield f"      {judgement.claim}"
     if finding.accepted is not None:

@@ -22,6 +22,8 @@ A = dns.rdatatype.A
 MX = dns.rdatatype.MX
 TXT = dns.rdatatype.TXT
 MOST_LOOKUPS = 10
+NAMED = {"include", "redirect", "a", "mx", "exists", "ptr"}
+KNOWN = NAMED | {"ip4", "ip6", "all"}
 MAIL = re.compile(r"mailto:[^@,;\s]+@([^,;!\s]+)", re.IGNORECASE)
 SITE = re.compile(r"https://([^/:,;?#\s]+)", re.IGNORECASE)
 TERM = re.compile(r"[+?~-]?([a-z0-9]+)([:=/]?)(.*)", re.IGNORECASE)
@@ -118,10 +120,12 @@ class Senders:
                 yield look_again("it cannot be read", part=f"{path}a part of the text")
                 continue
             word, value = found[1].lower(), found[3]
-            if word in {"ip4", "ip6"}:
+            if word not in KNOWN and found[2] != "=" and not path:
+                yield look_again("receivers do not know it", part="a part of the text")
+            elif word in {"ip4", "ip6"}:
                 if not path:
                     yield self.network(word, value)
-            elif word in {"include", "redirect", "a", "mx", "exists", "ptr"}:
+            elif word in NAMED:
                 yield from self.name(word, value if found[2] in {":", "="} else "", path)
 
     def network(self, word: str, value: str) -> Judgement:
@@ -150,8 +154,9 @@ class Senders:
         elif word in {"include", "redirect"}:
             yield from self.included(name, part)
         elif self.world.is_own(name):
-            if word == "a":
-                yield replace(follow(self.world, name), part=part)
+            there = word == "a" or self.world.zone.find(name) is None
+            here = follow(self.world, name) if there else cannot_tell("in the zone")
+            yield replace(here, part=part)
         else:
             sight, problem = look_at(self.world, name, MX if word == "mx" else A)
             yield replace(problem or cannot_tell("exists", sight.asked if sight else ()), part=part)
