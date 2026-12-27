@@ -1,0 +1,32 @@
+{
+  "source": "https://github.com/EdOverflow/can-i-take-over-xyz (CC BY 4.0), selected and changed",
+  "date": "2026-12-25",
+  "services": [
+    {"name": "Amazon S3", "names": ["s3([.-][a-z0-9-]+)*\\.amazonaws\\.com"], "page": ["NoSuchBucket", "The specified bucket does not exist"], "open": true},
+    {"name": "AWS Elastic Beanstalk", "names": ["elasticbeanstalk\\.com"], "open": true},
+    {"name": "AWS Elastic Load Balancing", "names": ["elb(\\.[a-z0-9-]+)?\\.amazonaws\\.com"], "open": false},
+    {"name": "Amazon RDS", "names": ["rds\\.amazonaws\\.com"], "off": "a database that is stopped may look the same"},
+    {"name": "AWS Certificate Manager", "names": ["acm-validations\\.aws"], "off": "the certificate service decides when this name exists"},
+    {"name": "Azure Traffic Manager", "names": ["trafficmanager\\.net"], "off": "a profile that is switched off looks the same", "open": true},
+    {"name": "Azure virtual machines", "names": ["cloudapp\\.net", "cloudapp\\.azure\\.com"], "off": "a machine that is switched off can look the same", "open": true},
+    {"name": "Azure Container Instances", "names": ["azurecontainer\\.io"], "off": "a container that is stopped can look the same", "open": true},
+    {"name": "Microsoft Azure", "names": ["azurewebsites\\.net", "blob\\.core\\.windows\\.net", "azure-api\\.net", "azurehdinsight\\.net", "azureedge\\.net", "database\\.windows\\.net", "azuredatalakestore\\.net", "search\\.windows\\.net", "azurecr\\.io", "redis\\.cache\\.windows\\.net", "servicebus\\.windows\\.net"], "open": true},
+    {"name": "Bitbucket", "names": ["bitbucket\\.io"], "page": ["Repository not found"], "open": true},
+    {"name": "Canny", "names": ["canny\\.io"], "page": ["There is no such company"], "open": true},
+    {"name": "Cloudflare Tunnel", "names": ["cfargotunnel\\.com", "trycloudflare\\.com"], "off": "only Cloudflare itself sees where a tunnel ends"},
+    {"name": "Discourse", "names": ["trydiscourse\\.com"], "open": true},
+    {"name": "a name for a changing address", "names": ["duckdns\\.org", "dyndns\\.org", "ddns\\.net", "no-ip\\.org", "hopto\\.org"], "off": "a device that is switched off can look the same"},
+    {"name": "Fastly", "names": ["fastly\\.net", "fastlylb\\.net"], "page": ["Fastly error: unknown domain"], "open": false},
+    {"name": "GitHub Pages", "names": ["github\\.io"], "addresses": ["185.199.108.153", "185.199.109.153", "185.199.110.153", "185.199.111.153", "2606:50c0:8000::153", "2606:50c0:8001::153", "2606:50c0:8002::153", "2606:50c0:8003::153"], "page": ["There isn't a GitHub Pages site here."], "open": false},
+    {"name": "Google Cloud Storage", "names": ["c\\.storage\\.googleapis\\.com"], "page": ["NoSuchBucket"], "open": false},
+    {"name": "Hatena Blog", "names": ["hatenablog\\.com"], "page": ["404 Blog is not found"], "open": true},
+    {"name": "Help Scout", "names": ["helpscoutdocs\\.com"], "page": ["No settings were found for this company:"], "open": true},
+    {"name": "Heroku", "names": ["herokuapp\\.com", "herokudns\\.com", "herokussl\\.com"], "page": ["No such app"], "open": false},
+    {"name": "Kinsta", "names": ["kinsta\\.cloud"], "page": ["No Site For Domain"], "open": false},
+    {"name": "ngrok", "names": ["ngrok\\.io", "ngrok\\.app", "ngrok\\.dev", "ngrok-free\\.app"], "off": "a tunnel that is not running looks the same"},
+    {"name": "Pantheon", "names": ["pantheonsite\\.io"], "page": ["404 error unknown site!"], "open": true},
+    {"name": "Surge", "names": ["surge\\.sh"], "page": ["project not found"], "open": true},
+    {"name": "UserVoice", "names": ["uservoice\\.com"], "page": ["This UserVoice subdomain is currently available!"], "open": false},
+    {"name": "Vercel", "names": ["vercel-dns\\.com", "vercel\\.app"], "page": ["DEPLOYMENT_NOT_FOUND"], "open": false}
+  ]
+}

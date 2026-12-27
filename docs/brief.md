@@ -3,60 +3,106 @@
 | Field | Value |
 |---|---|
 | Size | tool |
-| Blueprint | |
+| Blueprint | [security-tool.md](https://github.com/umpty/handbook/blob/main/blueprints/security-tool.md), [cli.md](https://github.com/umpty/handbook/blob/main/blueprints/cli.md) |
 | Stack | python |
 | Owner | ssl |
 
 ## Problem
 
-What is hard, slow or impossible today, and for whom.
+A zone grows. A shop moves, a server is given back, a supplier is gone, and the record stays. Such a record can lead visitors, mail or a whole part of the zone to whoever takes the name or the address next. The owner of the zone wants to clean up and does not dare: nobody knows which records still do something, and deleting the wrong one breaks something.
 
 ## Users
 
-Who uses this, in what situation, and what they already know.
+People who look after the DNS of a company or of their customers. They have the zone file or the account, and know which servers and services they pay for.
 
 ## Prior art
 
-The best existing tools for this problem. The free ones are used before writing this. A paid one may be judged from its manual and its reviews, and says so.
+Run on 2026-12-28 in a container without a network, against the same small internet of NSD and Unbound: a zone with 24 records, of which 11 are stray, and with a silent server, a failing server and a name that only exists inside.
 
 | Tool | Used or read | Gets right | Gets wrong | We take |
 |---|---|---|---|---|
-| | | | | |
+| [dnsReaper](https://github.com/punk-security/dnsReaper) at cloned main | Used | 61 signatures. Reads zone files and accounts of many providers. Found the dead CNAMEs and the lame delegation | Called `www CNAME @` a takeover, because it reads `@` as a name. Called the silent and the failing name server "CONFIRMED". Said nothing about the delegation to a domain that is gone, the dead MX, the dead include in SPF, the DMARC address and the returned address. Exit code 0 | Reading zones from an account |
+| [Subdomain Sleuth](https://github.com/yahoo/SubdomainSleuth) at cloned main | Used | Made for owners, reads a zone file, found the delegation to a gone domain | Called both working name servers of the zone dangling, and the silent server, the failing server and the internal name too. No MX, SPF or addresses. Last change in 2024 | Asking name servers themselves |
+| [BadDNS](https://github.com/blacklanternsecurity/baddns) 2.5.0 | Used for CNAME, NS and MX, read for the rest | Many modules, among them SPF and DMARC | One name at a time, and it does not read a zone. Called the internal name a possible takeover, and said nothing about the lame delegation and the dead MX. SPF and DMARC need a file from GitHub before they start | Looking inside SPF |
+| [dangling-records-finder](https://github.com/pogao/dangling-records-finder) | Read | Reads a zone file | CNAME to seven services only | |
+| [Ghostbuster](https://github.com/assetnote/ghostbuster) | Read | Compares addresses in Route 53 with those you have at AWS | AWS only | The comparison with a list |
+| [can-i-take-over-xyz](https://github.com/EdOverflow/can-i-take-over-xyz) | Read | The best list of services | A list | What services say about unknown names |
 
 ## What makes this one worth using
 
-The one or two things this project does clearly better than everything in the table. If there is nothing, the project is not ready to start.
+1. It says something about every record, also "in use" and "not certain", with the reason. The others only list what they think is wrong, and are silent about what they did not look at.
+2. It asks for proof. In the test above the others called working, silent and internal names dangling. That is what makes people delete the wrong record.
+3. It looks where signatures do not reach: rented addresses that are not in your list, mail servers, senders in SPF inside other lists, and addresses for reports.
+
+Who searches for names of others to take over is better off with dnsReaper or BadDNS, which know more services.
 
 ## Stack
 
-Why this stack, following [stack.md](https://github.com/umpty/handbook/blob/main/stack.md), and what was ruled out.
+Python: many small checks, and dnspython reads zone files and messages of every type ([stack.md](https://github.com/umpty/handbook/blob/main/stack.md), step 3). The time goes to waiting for name servers.
 
 ## Scope
 
-What the first release does.
+- `strayrecord check` for zone files, for Cloudflare and for Route 53, as text and JSON.
+- A, AAAA, CNAME, DNAME, NS, MX, SRV, PTR, HTTPS, SVCB, and SPF, DMARC and TLS reports in TXT. Other types are named as not judged.
+- A list of what is yours, and the lists of addresses that providers publish.
+- `--http` for services whose names always exist.
+- Accepted findings with a reason and a day.
 
 ## Non goals
 
-What it will not do.
+- Taking, registering or changing anything, or trying whether that is possible.
+- Guessing names that are not in the zone.
+- Watching a zone. Run it from a timer and look at the exit code.
+- Looking at the hosts behind the records.
 
 ## Updates
 
-How a user installs this and how they update it, from the table in [updates.md](https://github.com/umpty/handbook/blob/main/updates.md). What is stored, and how it migrates.
+`uv tool upgrade`. The lists of providers are in the cache, have a version, and are made again by `strayrecord ranges`.
 
 ## Budgets
 
 | Budget | Target | Measured by |
 |---|---|---|
-| | | |
+| Start, 95th percentile of 100 runs of `--version` | under 200 ms | `make bench` |
+| 1000 names at one service with two name servers, of which 100 are gone | under 90 s | `make bench` |
+| Resident memory of that | under 150 MB | `make bench` |
+
+The second one is a matter of manners: one server gets at most 20 questions a second.
 
 ## Entry points
 
-What takes input from outside and what each is defended against. An application or product keeps this in `docs/architecture.md`.
+| Input | Defended against |
+|---|---|
+| Zone files | At most 256 MB and 250,000 records. No other file is opened. What cannot be read stops the run, with the line |
+| Answers of name servers | Only from the server that was asked, only about its own zone, and only as its own word. Limits on the steps, the aliases, the servers and the depth |
+| Addresses in answers and records | Nothing outside the internet is contacted, so a zone cannot point this at the network it runs in. The own resolver is the exception |
+| Pages of services | One request to the address that was looked up, 256 KB, ten seconds. No redirect |
+| Lists of providers and accounts | Over TLS, at most 64 MB. A redirect is never followed with a key |
+| Keys | From the environment, and in no message. Only GET is used, so a key that can read is enough |
+| Names and texts in the output | Control and invisible characters are written out. A text is named and never shown, because it can hold a token or an address of a person |
+| The report | Shows an attacker the way. `--output` makes it readable by its owner only |
+
+Out of scope: somebody on the path who forges the answers of all name servers of a zone. DNSSEC is not checked. A network that answers in place of everybody is recognized by asking an address where nobody is.
+
+## Choices
+
+- **The way starts at the root.** A resolver can lie, filter and remember old answers. So names are looked up from the root, and the own resolver is only asked for a reason to doubt.
+- **"In use" needs the list.** A name that exists can belong to somebody else by now, so existing is not enough.
+- **An address needs a list that is called complete.** One forgotten server would otherwise be called stray. This is a word more to type than in the first plan.
+- **A domain is not called "not registered".** A domain on hold does not exist in the DNS either.
+- **Names that come and go are no proof**: an Azure virtual machine or Traffic Manager profile that is off, a stopped database, a tunnel, and the names for renewing certificates.
+- **No fixed copy of the lists of providers.** They change every week, and most have no license.
 
 ## Deviations
 
-From the blueprint, each with its reason.
+- No CWE and no CVSS: a finding is a record to clean up, and how serious it is depends on what was behind it. Strays that others can take come first.
+- No SARIF, and no shell completions or manual page.
+- A run is not resumed. It takes minutes at most, and a second look needs the same moment.
 
 ## Done
 
-How we know the first release is good enough: concrete, checkable statements.
+- `make lab` finds every stray record in the zone above and calls nothing else stray, with the program as it is installed.
+- The lab sees no packet but DNS and web requests, and no request but `GET /`.
+- No test with a silent, failing, lying or contradicting server ends in "stray".
+- No value of a text, key or mailbox appears in any output.
+- The budgets are met.

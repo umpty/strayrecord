@@ -13,3 +13,4 @@ runs the lint, tests and audit of CI. `make fmt` formats. A change is ready when
 - [uv](https://docs.astral.sh/uv/) 0.14 or newer
 - make and jq
 - `make setup` installs the rest
+- Docker, only for `make lab` and `make bench`
