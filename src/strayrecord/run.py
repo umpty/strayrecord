@@ -38,6 +38,7 @@ class Check:
 
     def worlds(self, zones: Iterable[Zone]) -> dict[int, World]:
         """One world for each zone. All of them share what the resolver saw in this round."""
+        self.progress("looking for the root servers")
         resolver = self.resolver()
         obstacle = resolver.obstacle()
         if not obstacle:

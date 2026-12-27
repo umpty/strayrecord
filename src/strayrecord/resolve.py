@@ -195,7 +195,7 @@ class Resolver:
                 "something in this network answers DNS questions in place of the servers "
                 "they are meant for, so no answer is proof"
             )
-        for server in ROOT_CUT.servers:
+        for server in ROOT_CUT.servers[:SURE_WITH]:
             reply = self.wire.ask(server.addresses[0], ROOT, SOA, server.name)
             if reply.message and is_answer(reply.message, ROOT, ROOT, SOA):
                 return None
