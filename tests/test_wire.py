@@ -5,11 +5,12 @@ import dns.message
 import dns.name
 import dns.rcode
 import dns.rdatatype
+import dns.rrset
 import pytest
 from dns.message import Message
 from tests.internet import CLOUD, answer_from, is_silent, usual
 
-from strayrecord.resolve import Resolver, State, own_resolvers
+from strayrecord.resolve import Resolver, State, glue, own_resolvers
 from strayrecord.wire import GIVE_UP_AFTER, NO_IPV6, NOT_AGAIN, Wire
 
 A = dns.rdatatype.A
@@ -86,6 +87,15 @@ def test_name_servers_that_need_each_other_end() -> None:
         assert len(internet.asked) < 100
     assert sight.state is State.UNKNOWN
     assert "have no address" in sight.why
+
+
+def test_a_server_only_gives_addresses_of_its_own_names() -> None:
+    message = dns.message.make_response(dns.message.make_query("x.org.", A))
+    for name in ("ns.org.", "ns.com."):
+        message.additional.append(dns.rrset.from_text(name, 60, "IN", "A", "52.1.1.1"))
+    zone = dns.name.from_text("org.")
+    assert glue(message, dns.name.from_text("ns.org."), zone) == ("52.1.1.1",)
+    assert glue(message, dns.name.from_text("ns.com."), zone) == ()
 
 
 def test_a_server_behind_an_alias_is_found() -> None:

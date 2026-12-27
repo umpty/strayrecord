@@ -82,6 +82,7 @@ def test_wants_a_look_when_there_is_no_proof(shop: Shop, record: str, reason: st
         ("a CNAME supplier.nl.", "without an address"),
         ("a A 192.0.2.1", "placeholder"),
         ("a A 172.64.1.1", "Cloudflare answers there for many"),
+        ("a A 3.4.12.4", "runs a service of its own there"),
         ("a A 52.17.9.1", "AWS eu-west-1 answers there for many"),
         ('a TXT "google-site-verification=Zq9-secret"', "only Google knows"),
         ('a TXT "MS=ms12345678"', "only Microsoft knows"),
@@ -190,6 +191,18 @@ class TestNothingButProof:
         for address in CLOUD:
             shop.internet.servers[address] = broken
         assert "do not agree" in self.not_certain(shop)
+
+    def test_a_code_that_is_about_the_end_of_an_alias(self, shop: Shop) -> None:
+        def eager(query: Message) -> Message:
+            reply = answer_from(shop.internet.zones[CLOUD[0]], query)
+            if reply.answer and "alias" in query.question[0].name.to_text():
+                reply.set_rcode(dns.rcode.NXDOMAIN)
+            return reply
+
+        shop.internet.zone("supplier.nl.", CLOUD, "alias CNAME now.azurewebsites.net.\n")
+        for address in CLOUD:
+            shop.internet.servers[address] = eager
+        assert shop.verdict("a CNAME alias.supplier.nl.")["verdict"] == "not certain"
 
     def test_a_name_that_comes_back(self, shop: Shop) -> None:
         seen = []
@@ -483,6 +496,11 @@ class TestPages:
 
     def test_a_wildcard_is_not_asked(self, shop: Shop) -> None:
         assert "no page to ask for" in shop.verdict("* CNAME x.herokuapp.com.", "--http")["why"]
+
+    def test_a_service_inside_the_network_is_not_asked(self, shop: Shop) -> None:
+        shop.internet.zone("github.io.", CLOUD, "* A 127.0.0.1\n* A 10.0.0.1\n")
+        found = shop.verdict("a CNAME winkel.github.io.", "--http")
+        assert "it has no address on the internet" in found["why"]
 
     def test_only_known_services_are_asked(self, shop: Shop) -> None:
         shop.verdict("a CNAME now.azurewebsites.net.", "--http")

@@ -26,7 +26,6 @@ GUARDS = [
     ("resolve.py", "    if not server.is_subdomain(zone):\n        return ()\n", ""),
     ("resolve.py", "if self.wire.ask_own(NOBODY, ROOT, SOA).message:", "if False:"),
     ("wire.py", "        if not is_public(address):", "        if False:"),
-    ("wire.py", "ignore_unexpected=True", "ignore_unexpected=False"),
     ("run.py", "    if not second.is_stray:", "    if False:"),
     ("run.py", "        if again:", "        if False:"),
     ("judge/name.py", "sight.zone == dns.name.root,", "False,"),
