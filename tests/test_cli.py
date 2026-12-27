@@ -182,6 +182,7 @@ def test_fails_without_output() -> None:
 @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM])
 def test_stops_at_once(tmp_path: Path, number: signal.Signals) -> None:
     """A pipe that nobody writes to holds the program at a known place."""
+    assert sys.platform != "win32"
     pipe = tmp_path / "pipe"
     os.mkfifo(pipe)
     process = subprocess.Popen([SCRIPT, "check", str(pipe)], stderr=subprocess.PIPE)
