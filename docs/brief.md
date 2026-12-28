@@ -70,7 +70,7 @@ Python: many small checks, and dnspython reads zone files and messages of every 
 | 1000 names at one service with two name servers, of which 100 are gone | under 90 s | `make bench` |
 | Resident memory of that | under 150 MB | `make bench` |
 
-Measured on a worker of GitHub on 2026-12-28: 63 ms, 62 s and 37 MB. The second one is a matter of manners: one server gets at most 20 questions a second.
+Measured on a worker of GitHub on 2026-12-28: 90 ms, 74 s and 37 MB. The second one is a matter of manners: one server gets at most 20 questions a second.
 
 ## Entry points
 

@@ -1,5 +1,6 @@
 """Records that are in use and look as if they were not. None of them may be called stray."""
 
+import contextlib
 import json
 import socket
 import subprocess
@@ -26,7 +27,9 @@ import strayrecord.judge
 from strayrecord.cli import main
 from strayrecord.command import Outside
 from strayrecord.model import Judgement, Verdict
-from strayrecord.page import Pages
+from strayrecord.page import LARGEST, Pages
+from strayrecord.resolve import Resolver as Names
+from strayrecord.resolve import State
 from strayrecord.run import agreed
 from strayrecord.wire import Wire
 
@@ -225,6 +228,20 @@ def test_a_private_name_stays_here(shop: Shop, name: str) -> None:
     assert not [one for one in shop.internet.asked if one[1] == name]
 
 
+def test_an_end_that_the_internet_does_not_have(shop: Shop) -> None:
+    found = shop.verdict("a CNAME www.notanend.")
+    assert is_doubted(found)
+    assert "used inside networks" in found["why"]
+
+
+def test_without_an_own_resolver_no_name_is_gone(shop: Shop) -> None:
+    with shop.internet as internet:
+        resolver = Names(Wire(internet.route, 0.0, 0.3))
+        sight = resolver.look(dns.name.from_text("www.lapsed.org."), dns.rdatatype.A)
+    assert sight.state is State.UNKNOWN
+    assert "--resolver" in sight.why
+
+
 def test_a_private_name_in_the_list(shop: Shop) -> None:
     found = shop.verdict("a CNAME db.corp.local.", "--mine", "*.corp.local")
     assert (found["verdict"], found["settled"]) == ("not certain", True)
@@ -334,6 +351,26 @@ def test_a_page_that_never_ends_is_left(tap: int) -> None:
     page = pages_to(tap, patience=0.5).get(dns.name.from_text("a.nl."), "x", (WEB,))
     assert (page.status, page.asked.answer) == (0, "no answer")
     assert time.monotonic() - start < 5
+
+
+def test_a_flood_is_cut_off() -> None:
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def pour() -> None:
+        link, _ = listener.accept()
+        with link, contextlib.suppress(OSError):
+            link.sendall(b"HTTP/1.1 404 Not Found\r\n\r\n")
+            while True:
+                link.sendall(b"x" * 65536)
+
+    thread = threading.Thread(target=pour, daemon=True)
+    thread.start()
+    pages = pages_to(listener.getsockname()[1], patience=20.0)
+    page = pages.get(dns.name.from_text("a.nl."), "x", (WEB,))
+    thread.join()
+    listener.close()
+    assert page.status == 404
+    assert len(page.text) <= LARGEST
 
 
 def test_a_silent_service_is_left_alone_after_a_while(tap: int) -> None:
