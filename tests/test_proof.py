@@ -200,6 +200,23 @@ class TestNamesOnTheWay:
         assert is_doubted(found["a CNAME"])
         assert is_doubted(found["b CNAME"])
 
+    @pytest.mark.parametrize(
+        ("target", "verdict"),
+        [("gone.supplier.nl.", "stray"), ("intra.winkel.nl.", "not certain")],
+    )
+    def test_the_own_resolver_leads_the_same_alias_elsewhere(
+        self, shop: Shop, target: str, verdict: str
+    ) -> None:
+        def office(query: Message) -> Message:
+            name = query.question[0].name
+            reply = Own()(query)
+            if name.to_text() == "a.winkel.nl.":
+                reply.answer.append(dns.rrset.from_text(name, 1, "IN", "CNAME", target))
+            return reply
+
+        shop.internet.servers[OWN] = office
+        assert shop.verdict("a CNAME gone.supplier.nl.")["verdict"] == verdict
+
     def test_the_record_itself_is_in_the_list(self, shop: Shop) -> None:
         assert is_doubted(shop.verdict("vpn A 52.17.8.4", *ALL_MINE, "--mine", "vpn.winkel.nl"))
 
