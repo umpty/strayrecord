@@ -4,10 +4,11 @@ import ipaddress
 
 from dns.rdata import Rdata
 
+from strayrecord.judge.page import judge_page
+from strayrecord.judge.proof import Proof, judged
 from strayrecord.judge.world import World
 from strayrecord.mine import Network
-from strayrecord.model import Judgement, Record, cannot_tell, in_use, look_again, stray
-from strayrecord.page import judge_page
+from strayrecord.model import Judgement, Record, cannot_tell, in_use, look_again
 from strayrecord.ranges import Holder, Use
 from strayrecord.services import service_at
 from strayrecord.wire import is_public
@@ -25,7 +26,7 @@ def judge_address(world: World, record: Record, data: Rdata) -> Judgement:
     network = ipaddress.ip_network(address)
     service = service_at(address)
     if service and not world.mine.has(network):
-        return judge_page(world.pages, record.owner, service, (address,))
+        return judge_page(world, record.owner, service, (address,))
     return judge_network(world, network)
 
 
@@ -51,11 +52,7 @@ def judge_holder(world: World, holder: Holder | None) -> Judgement:
 
 
 def unlisted(world: World, rented: str | None) -> Judgement:
-    tail = f", {rented}" if rented else ""
+    why = f"not in your {'complete ' if world.mine.is_complete else ''}list"
     if not world.mine.networks:
-        return look_again(f"there is no list of your addresses to compare it with{tail}")
-    if not world.mine.is_complete:
-        return look_again(f"not in your list{tail}. It is not known whether your list is complete")
-    if world.ranges is None:
-        return look_again("not in your list, and without the ranges it can be a shared address")
-    return stray(f"not in your complete list{tail}")
+        why = "nothing is known about it"
+    return judged(world, Proof(f"{why}, {rented}" if rented else why, needs_the_list=True))

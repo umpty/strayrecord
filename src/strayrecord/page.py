@@ -5,20 +5,21 @@ import io
 import socket
 import threading
 import time
+from concurrent.futures import Future
 from dataclasses import dataclass, field
-from http import HTTPStatus
 
 from dns.name import Name
 
-from strayrecord.clean import clean
-from strayrecord.model import Asked, Judgement, bare, cannot_tell, look_again, stray
-from strayrecord.services import Service
-from strayrecord.wire import Route, is_public, now, straight
+from strayrecord.model import Asked, bare
+from strayrecord.wire import NOT_AGAIN, Route, is_public, now, straight
 
 HTTP_PORT = 80
 PAUSE = 0.5
 PATIENCE = 10.0
 LARGEST = 256 * 1024
+CONNECT = 4.0
+GLANCE = 0.25
+GIVE_UP_AFTER = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,7 +40,7 @@ class Bytes(io.BytesIO):
 
 @dataclass
 class Pages:
-    """At most two requests a second in all, and one for each name."""
+    """At most two requests a second in all, and one for each name in a round."""
 
     agent: str
     route: Route = straight
@@ -48,22 +49,46 @@ class Pages:
     stopped: threading.Event = field(default_factory=threading.Event)
     _guard: threading.Lock = field(default_factory=threading.Lock)
     _free: float = 0.0
-    _pages: dict[Name, Page] = field(default_factory=dict)
+    _pages: dict[Name, Future[Page]] = field(default_factory=dict)
+    _silent: dict[str, int] = field(default_factory=dict)
 
-    def get(self, owner: Name, addresses: tuple[str, ...]) -> Page:
+    def start_again(self) -> None:
+        """Forgets the pages, so that a second look sees what is there then."""
+        self._pages.clear()
+
+    def get(self, owner: Name, service: str, addresses: tuple[str, ...]) -> Page:
+        """The page of a name. A service that is silent a few times is not asked again."""
         with self._guard:
-            if owner not in self._pages:
-                self.stopped.wait(max(0.0, self._free - time.monotonic()))
-                self._pages[owner] = self._get(owner, addresses)
-                self._free = time.monotonic() + self.pause
-            return self._pages[owner]
+            waiting = self._pages.get(owner)
+            mine = self._pages.setdefault(owner, Future())
+            turn = max(time.monotonic(), self._free)
+            if waiting is None:
+                self._free = turn + self.pause
+        if waiting is not None:
+            return waiting.result()
+        page = self._nothing(owner, "stopped")
+        try:
+            self.stopped.wait(max(0.0, turn - time.monotonic()))
+            if self._silent.get(service, 0) >= GIVE_UP_AFTER:
+                page = self._nothing(owner, NOT_AGAIN)
+            elif not self.stopped.is_set():
+                page = self._get(owner, addresses)
+        finally:
+            mine.set_result(page)
+        with self._guard:
+            heard = bool(page.status)
+            self._silent[service] = 0 if heard else self._silent.get(service, 0) + 1
+        return page
+
+    def _nothing(self, owner: Name, why: str, address: str = "-") -> Page:
+        return Page(0, "", Asked(now(), address, f"GET http://{bare(owner)}/", why))
 
     def _get(self, owner: Name, addresses: tuple[str, ...]) -> Page:
         host = bare(owner)
         address = next((one for one in addresses if is_public(one)), None)
 
         def failed(why: str) -> Page:
-            return Page(0, "", Asked(now(), address or "-", f"GET http://{host}/", why))
+            return self._nothing(owner, why, address or "-")
 
         if address is None:
             return failed("not asked, it has no address on the internet")
@@ -85,14 +110,18 @@ class Pages:
             "Accept: */*\r\nConnection: close\r\n\r\n"
         )
         raw = bytearray()
-        with socket.create_connection(self.route(address, HTTP_PORT), self.patience) as link:
+        first = min(self.patience, CONNECT)
+        with socket.create_connection(self.route(address, HTTP_PORT), first) as link:
             link.sendall(question.encode("ascii"))
             while len(raw) < LARGEST:
                 left = end - time.monotonic()
-                if left <= 0:
+                if left <= 0 or self.stopped.is_set():
                     raise TimeoutError
-                link.settimeout(left)
-                piece = link.recv(65536)
+                link.settimeout(min(left, GLANCE))
+                try:
+                    piece = link.recv(65536)
+                except TimeoutError:
+                    continue
                 if not piece:
                     break
                 raw += piece
@@ -107,27 +136,3 @@ def parsed(raw: bytes) -> tuple[int, str]:
     except http.client.IncompleteRead as error:
         text = error.partial
     return response.status, text.decode("utf-8", "replace")
-
-
-def judge_page(
-    pages: Pages | None, owner: Name, service: Service, addresses: tuple[str, ...]
-) -> Judgement:
-    """What the service itself says about a name that points to it."""
-    if pages is None:
-        return look_again(f"{service.name} answers for every name. With --http it is asked")
-    if owner.labels[0] == b"*":
-        return look_again(f"{service.name} answers for every name, and * has no page to ask for")
-    page = pages.get(owner, addresses)
-    said = next((one for one in service.page if one in page.text), None)
-    if said and page.status >= HTTPStatus.BAD_REQUEST:
-        why = f'{service.name} says about {bare(owner)}: "{clean(said)}"'
-        return stray(why, (page.asked,), claim=service.claim)
-    if HTTPStatus.OK <= page.status < HTTPStatus.BAD_REQUEST:
-        moved = page.status >= HTTPStatus.MULTIPLE_CHOICES
-        seen = "sends visitors on to another address" if moved else "has a page for it"
-        return cannot_tell(
-            f"{service.name} {seen}. Whether it is yours is not known", (page.asked,)
-        )
-    return look_again(
-        f"{service.name} does not say whether it knows the name: {page.asked.answer}", (page.asked,)
-    )

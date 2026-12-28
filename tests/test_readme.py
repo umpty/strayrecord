@@ -12,7 +12,7 @@ shop CNAME gone.azurewebsites.net.
 now CNAME now.azurewebsites.net.
 vpn A 52.17.8.4
 @ TXT "v=spf1 include:_spf.google.com include:mail.lapsed.org -all"
-lame NS ns1.awsdns-01.com.
+lame NS ns-1.awsdns-01.com.
 docs CNAME winkel.github.io.
 """
 

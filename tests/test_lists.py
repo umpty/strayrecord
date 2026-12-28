@@ -196,7 +196,7 @@ ACCEPT = """
 zone = "winkel.nl"
 name = "a"
 type = "CNAME"
-to = "gone.azurewebsites.net"
+to = "gone.supplier.nl"
 verdict = "{verdict}"
 reason = "Comes back in spring"
 until = {until}
@@ -211,22 +211,28 @@ def accept(shop: Shop, text: str) -> list[str]:
 
 def test_an_accepted_finding_is_shown_and_does_not_count(shop: Shop) -> None:
     options = accept(shop, ACCEPT.format(verdict="stray", until="2999-01-01"))
-    text = shop.check(
-        "a CNAME gone.azurewebsites.net.\n", "--mine", "52.29.0.0/16", *options, code=0
-    )
+    text = shop.check("a CNAME gone.supplier.nl.\n", "--mine", "52.29.0.0/16", *options, code=0)
     assert "stray, accepted: Comes back in spring" in text
     assert "1 stray" in text
 
 
 @pytest.mark.parametrize(
     ("verdict", "until", "note"),
-    [("stray", "2020-01-01", "has passed"), ("not certain", "2999-01-01", "nothing like it")],
+    [
+        ("stray", "2020-01-01", "has passed"),
+        ("not certain", "2999-01-01", 'with verdict = "stray"'),
+    ],
 )
 def test_an_entry_that_does_nothing_is_named(
     shop: Shop, verdict: str, until: str, note: str
 ) -> None:
     options = accept(shop, ACCEPT.format(verdict=verdict, until=until))
-    assert note in shop.check("a CNAME gone.azurewebsites.net.\n", *options, code=1)
+    assert note in shop.check("a CNAME gone.supplier.nl.\n", *options, code=1)
+
+
+def test_an_entry_about_nothing_is_named(shop: Shop) -> None:
+    options = accept(shop, ACCEPT.format(verdict="stray", until="2999-01-01"))
+    assert "nothing like it" in shop.check("b A 192.0.2.1\n", *options)
 
 
 @pytest.mark.parametrize(
@@ -239,6 +245,8 @@ def test_an_entry_that_does_nothing_is_named(
         "[[accept]]\nname = 'a'",
         ACCEPT.format(verdict="in use", until="2999-01-01"),
         ACCEPT.format(verdict="stray", until="'soon'"),
+        ACCEPT.format(verdict="stray", until="2999-01-01") + "settled = 1\n",
+        ACCEPT.format(verdict="stray", until="2999-01-01") + "part = 1\n",
         ACCEPT.format(verdict="stray", until="2999-01-01").replace("Comes back in spring", " "),
     ],
 )

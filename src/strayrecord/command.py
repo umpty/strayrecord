@@ -19,7 +19,7 @@ from dns.name import Name
 from strayrecord.accept import Accepted, AcceptError, apply, read_accepted
 from strayrecord.account import ACCOUNTS
 from strayrecord.clean import clean
-from strayrecord.cli import CLEAN, FOUND, NOT_FINISHED, PROGRAM, WRONG_USAGE, StopError
+from strayrecord.cli import CLEAN, FOUND, NOT_FINISHED, PROGRAM, WRONG_USAGE, StopError, put
 from strayrecord.mine import ListError, Mine, entries_in, read_list
 from strayrecord.model import Zone
 from strayrecord.page import Pages
@@ -223,7 +223,7 @@ def deliver(options: argparse.Namespace, report: Report) -> None:
         shown = lines(report, everything=options.all, quiet=options.quiet)
         text = "".join(f"{line}\n" for line in shown)
     if options.output is None:
-        sys.stdout.write(text)
+        put(text)
         return
     try:
         write_private(options.output, text)
@@ -244,7 +244,5 @@ def run_ranges(options: argparse.Namespace, outside: Outside) -> int:
     if len(failures) < len(SOURCES):
         save(ranges, file)
         count = sum(len(entries) for held in ranges.networks.values() for entries in held.values())
-        sys.stdout.write(
-            f"{count} networks of {len(ranges.dates)} providers in {clean(str(file))}\n"
-        )
+        put(f"{count} networks of {len(ranges.dates)} providers in {clean(str(file))}\n")
     return NOT_FINISHED if failures else CLEAN

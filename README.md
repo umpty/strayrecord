@@ -26,15 +26,15 @@ strayrecord check winkel.nl.zone --mine-file servers.txt --mine-is-complete
 
 ```
 Stray
-  lame  NS  ns1.awsdns-01.com
-      ns1.awsdns-01.com does not know the zone lame.winkel.nl, it says: REFUSED. No name server of the zone does
+  lame  NS  ns-1.awsdns-01.com
+      ns-1.awsdns-01.com does not know the zone lame.winkel.nl, it says: REFUSED. No name server of the zone does
   shop  CNAME  gone.azurewebsites.net
-      gone.azurewebsites.net does not exist, 2 name servers say so
+      gone.azurewebsites.net does not exist, both name servers say so
       others may be able to take this name at Microsoft Azure, by a list of 2026-12-25
   vpn  A  52.17.8.4
       not in your complete list, AWS eu-west-1 rents it out
   @  TXT  SPF (id fd2f36070521)
-      only include:mail.lapsed.org: lapsed.org does not exist, 2 name servers say so. It was never registered, or it expired or is on hold
+      only include:mail.lapsed.org: lapsed.org does not exist, both name servers say so. It was never registered, or it expired or is on hold
 
 Not certain, needs a look
   docs  CNAME  winkel.github.io
@@ -80,12 +80,12 @@ strayrecord check winkel.nl.zone --json --output report.json
 strayrecord check winkel.nl.zone --accept accepted.toml
 ```
 
-- `--http` asks services such as GitHub Pages, Heroku and Amazon S3 for the page of a name, because their names always exist. That is one GET for each name, at most two a second, and a redirect is not followed.
+- `--http` asks services such as GitHub Pages, Heroku and Amazon S3 for the page of a name, because their names always exist. That is one GET for each name, and a second one for a name that seems stray. It asks at most two a second, and follows no redirect.
 - `--from cloudflare` needs a token with the right Zone, DNS, Read in `CLOUDFLARE_API_TOKEN`. `--from route53` needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` of a user with `route53:ListHostedZonesByName` and `route53:ListResourceRecordSets`. `eval "$(aws configure export-credentials --format env)"` sets them.
 - `--output` makes a file that only you can read. The report shows which names others may be able to take, so keep it to yourself.
 - [docs/json.md](docs/json.md) describes the JSON document.
 
-Accept what you have looked at. Such a finding is still shown, and no longer counts. It comes back when the record or the verdict changes, and after the day in `until`:
+Accept what you have looked at. Such a finding is still shown, and no longer counts. It comes back when the record or anything that is said about it changes, and after the day in `until`:
 
 ```toml
 [[accept]]
@@ -94,9 +94,12 @@ name = "docs"
 type = "CNAME"
 to = "winkel.github.io"
 verdict = "not certain"
+settled = false
 reason = "Moves in spring"
 until = 2027-06-30
 ```
+
+`settled = false` belongs to what needs a look. A finding with a `part` or a `claim` in the JSON document needs the same `part` and `claim` here.
 
 | Exit code | |
 |---|---|
@@ -107,12 +110,22 @@ until = 2027-06-30
 
 ### What counts as proof
 
-- A name does not exist when the name servers of its own zone say so, found from the root of the DNS: at least two of them, for two types of records, and again ten seconds later. When there is only one, it has to be that one. A resolver in between is never believed.
-- A name server is stray when it answers and does not have the zone, on every address and both times. When it fails, is silent or is your own, that is no proof.
-- A service has no such name when its own page says so.
-- An address is not yours when it is not in a list that you called complete.
+A record is only stray when nothing is left to doubt, and again ten seconds later:
 
-A timeout, a failure and servers that contradict each other are never proof. Your own resolver is also asked, and a name that only exists inside your network is then not certain. When you run it outside that network, put those names in the list.
+- **A name does not exist.** Every name server of its zone, found from the root of the DNS, says so for addresses and for texts. A resolver in between is never believed.
+- **A name server does not have the zone.** It refuses on every address, and it also refuses the names below the zone that your records use. When there are no such names it needs a look, because some balancers refuse the zone and still answer for a name in it. The name servers of AWS, Azure, Google, Cloudflare and DigitalOcean only have whole zones, so for those the refusal is enough.
+- **A service does not have the name.** It shows its own page for unknown names.
+- **An address is not yours.** It is not in a list that you called complete, and the lists of all providers are there.
+
+These always leave a doubt, and then the record needs a look or is not certain:
+
+- One server of the zone is silent, fails, cannot be found, or says something else.
+- The name is in your list, or your list has names below it.
+- Your own resolver knows any name on the way, gives no answer, or makes up names.
+- The name looks like one from inside a network, or like a proof of ownership. Those often lead to a name that never existed.
+- The service is known for names that disappear while something is switched off.
+
+Names that end in `.local`, `.internal`, `.corp` and the like are not sent to the internet. When you run it outside your network, put the names that only exist there in the list.
 
 ### What it does not see
 

@@ -8,6 +8,7 @@ import json
 import sys
 from pathlib import Path
 
+from strayrecord.ranges import SOURCES
 from strayrecord.resolve import ROOT_SERVERS
 
 TOPS = ("192.5.6.30", "192.12.94.30")
@@ -16,6 +17,7 @@ OWNER = ("52.29.1.1", "52.29.2.2")
 REFUSES = "205.251.192.1"
 FAILS = "205.251.196.1"
 SILENT = "205.251.198.1"
+BALANCER = "205.251.200.1"
 WEB = "20.50.1.1"
 MANY = 900
 SHOP = """@ A 52.29.1.10
@@ -28,6 +30,9 @@ app CNAME winkel.herokuapp.com.
 gone CNAME www.lapsed.org.
 slow CNAME x.silent.net.
 broken CNAME x.fails.net.
+gslb NS lb1.supplier.nl.
+geo CNAME www.gslb
+intra CNAME host.int
 inside CNAME db.office.supplier.nl.
 local CNAME db.corp.local.
 vpn A 52.17.8.4
@@ -37,7 +42,7 @@ cdn A 172.64.0.1
 @ TXT "v=spf1 include:_spf.google.com include:_spf.supplier.nl include:mail.lapsed.org -all"
 @ TXT "google-site-verification=made-up"
 _dmarc TXT "v=DMARC1; p=none; rua=mailto:jan@lapsed.org"
-lame NS ns-refuses.awsdns-01.com.
+lame NS ns-1.awsdns-01.com.
 nsgone NS ns1.lapsed.org.
 failing NS ns-fails.awsdns-01.com.
 quiet NS ns-silent.awsdns-01.com.
@@ -56,7 +61,7 @@ EXPECTED = {
         "@ TXT SPF",
         "_dmarc TXT",
     ],
-    "in use": ["@ SOA", "@ NS", "ns1 A", "ns2 A", "@ A", "www CNAME"],
+    "in use": ["@ SOA", "@ NS", "ns1 A", "ns2 A", "@ A", "www CNAME", "gslb NS"],
     "not certain, needs a look": [
         "slow CNAME",
         "broken CNAME",
@@ -65,7 +70,14 @@ EXPECTED = {
         "failing NS",
         "quiet NS",
     ],
-    "not certain": ["now CNAME", "cdn A", "@ MX 10 aspmx.l.google.com", "@ TXT text for Google"],
+    "not certain": [
+        "now CNAME",
+        "geo CNAME",
+        "intra CNAME",
+        "cdn A",
+        "@ MX 10 aspmx.l.google.com",
+        "@ TXT text for Google",
+    ],
 }
 
 
@@ -101,8 +113,8 @@ def world() -> dict[str, tuple[tuple[str, ...], dict[str, str | None]]]:
         "github.io.": f"* A {WEB}\n",
         "herokuapp.com.": f"* A {WEB}\n",
         "google.com.": f'aspmx.l A {WEB}\n_spf TXT "v=spf1 ip4:20.50.0.0/16 -all"\n',
-        "awsdns-01.com.": f"ns-refuses A {REFUSES}\nns-fails A {FAILS}\nns-silent A {SILENT}\n",
-        "supplier.nl.": '_spf TXT "v=spf1 include:mail.lapsed.org -all"\n',
+        "awsdns-01.com.": f"ns-1 A {REFUSES}\nns-fails A {FAILS}\nns-silent A {SILENT}\n",
+        "supplier.nl.": f'_spf TXT "v=spf1 include:mail.lapsed.org -all"\nlb1 A {BALANCER}\n',
     }
     return {
         "root": (roots, {".": root}),
@@ -129,6 +141,10 @@ def world() -> dict[str, tuple[tuple[str, ...], dict[str, str | None]]]:
         "cloud": (CLOUD, {name: start(name, CLOUD) + text for name, text in cloud.items()}),
         "owner": (OWNER, {"winkel.nl.": start("winkel.nl.", OWNER) + SHOP}),
         "refuses": ((REFUSES,), {}),
+        "balancer": (
+            (BALANCER,),
+            {"www.gslb.winkel.nl.": start("www.gslb.winkel.nl.", (BALANCER,)) + f"@ A {WEB}\n"},
+        ),
         "fails": ((FAILS,), {"fails.net.": None, "failing.winkel.nl.": None}),
     }
 
@@ -155,7 +171,7 @@ def write(place: Path) -> None:
     (place / "winkel.nl.zone").write_text(start("winkel.nl.", OWNER) + SHOP)
     ranges = {
         "version": 1,
-        "dates": {"AWS": "2999-01-01"},
+        "dates": dict.fromkeys(SOURCES, "2999-01-01"),
         "networks": {
             "4/16": {str((52 << 8) + 17): [["AWS", "eu-west-1", "rented"]]},
             "4/13": {str((172 << 5) + 8): [["Cloudflare", "", "shared"]]},

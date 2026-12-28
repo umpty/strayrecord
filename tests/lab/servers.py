@@ -6,8 +6,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PAGES = {
-    "docs.winkel.nl": b"There isn't a GitHub Pages site here.",
-    "app.winkel.nl": b"No such app",
+    "docs.winkel.nl": b"<p><strong>There isn't a GitHub Pages site here.</strong></p>",
+    "app.winkel.nl": b'<iframe src="//www.herokucdn.com/error-pages/no-such-app.html"></iframe>',
 }
 
 

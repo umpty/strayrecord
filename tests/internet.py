@@ -256,7 +256,7 @@ def usual() -> Internet:
         "github.io.": f"* A {WEB}\n",
         "herokuapp.com.": f"* A {WEB}\n",
         "google.com.": f'mail A {WEB}\n_spf TXT "v=spf1 ip4:20.50.0.0/16 -all"\n',
-        "awsdns-01.com.": "",
+        "awsdns-01.com.": f"ns-1 A {CLOUD[0]}\n",
         "amazonaws.com.": "",
         "acm-validations.aws.": "",
         "supplier.nl.": '_spf TXT "v=spf1 include:mail.lapsed.org -all"\nmail A 20.50.1.9\n',

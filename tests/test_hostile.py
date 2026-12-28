@@ -23,7 +23,7 @@ ZONE = """$ORIGIN winkel.nl.
 a CNAME gone.azurewebsites.net.
 b CNAME chained.trafficmanager.net.
 c MX 10 mail.google.com.
-d NS ns1.awsdns-01.com.
+d NS ns-1.awsdns-01.com.
 e TXT "v=spf1 include:_spf.supplier.nl include:_spf.google.com -all"
 f TXT "v=DMARC1; rua=mailto:x@lapsed.org"
 g CNAME nowhere

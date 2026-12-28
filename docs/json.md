@@ -27,4 +27,6 @@
 | `accepted` | The reason from `--accept`, or `null` |
 | `asked` | The questions behind the verdict, each with `time`, `server`, `question` and `answer`. The list is empty when nothing was asked |
 
+An entry of `--accept` counts when `zone`, `name`, `type`, `to`, `verdict`, `settled`, `part` and `claim` are the same as here. In the entry `settled` is `true` when it is left out, and `part` and `claim` are left out when they are `null` here.
+
 A program that stops on what is stray looks at `summary.open_strays`, or at the exit code.

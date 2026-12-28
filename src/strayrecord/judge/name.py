@@ -1,12 +1,16 @@
 """Judges names: whether there is still something where they lead."""
 
+import re
+
 import dns.name
 import dns.rdatatype
 from dns.name import Name
 from dns.rdatatype import RdataType
 
 from strayrecord.judge.address import judge_address
-from strayrecord.judge.world import World, is_top, led_to, looks_internal, of_several
+from strayrecord.judge.page import judge_page
+from strayrecord.judge.proof import Proof, holding, judged
+from strayrecord.judge.world import World, is_top, led_to, of_several
 from strayrecord.model import (
     Judgement,
     Record,
@@ -14,14 +18,24 @@ from strayrecord.model import (
     cannot_tell,
     in_use,
     look_again,
-    stray,
 )
-from strayrecord.page import judge_page
-from strayrecord.resolve import Sight, State
+from strayrecord.resolve import Sight, State, beside, is_private
 from strayrecord.services import Service, service_of
 
 A = dns.rdatatype.A
 CHALLENGE = b"_acme-challenge"
+WORKING = {
+    b"_dmarc",
+    b"_domainkey",
+    b"_mta-sts",
+    b"_report",
+    b"_smtp",
+    b"_spf",
+    b"_tcp",
+    b"_tls",
+    b"_udp",
+}
+TOKEN = re.compile(rb"_?[0-9a-f]{32}|gv-", re.IGNORECASE)
 MOST_STEPS = 10
 
 
@@ -69,10 +83,14 @@ def missing(world: World, name: Name) -> Judgement:
             f"{bare(name)} is not in the zone, and the zone does not answer on the internet"
         )
     sight = world.resolver.look(name, A)
-    if sight.state is State.GONE:
+    if sight.state is State.GONE or sight.is_hidden:
         ending = bare(name).removesuffix(f".{bare(world.zone.name)}")
         hint = f". Is there a dot missing after {ending}?" if ending.count(".") else ""
-        return stray(f"not in the zone, and {sight.why}{hint}", sight.asked)
+        why = f"not in the zone, and {sight.why}"
+        if world.mine.has_name(name) and not world.mine.has_name(beside(world.zone.name)):
+            return cannot_tell(f"in your list, {why}", sight.asked)
+        if sight.state is State.GONE:
+            return judged(world, Proof(f"{why}{hint}", sight.asked, (name,)))
     if sight.state is State.UNKNOWN:
         return look_again(f"{bare(name)} is not in the zone. {sight.why}", sight.asked)
     return look_again(
@@ -88,6 +106,8 @@ def outside(world: World, name: Name, owner: Name | None) -> Judgement:
     if sight.state is State.GONE:
         return gone(world, name, sight, owner)
     if sight.state is State.UNKNOWN:
+        if world.mine.has_name(name) and (sight.is_hidden or is_private(name)):
+            return cannot_tell(f"in your list, and {sight.why}", sight.asked)
         return look_again(sight.why, sight.asked)
     return there(world, name, sight, owner)
 
@@ -98,7 +118,7 @@ def there(world: World, name: Name, sight: Sight, owner: Name | None) -> Judgeme
         return in_use(f"{bare(name)} exists and is in your list", sight.asked)
     service = service_of((name, *sight.aliases, sight.name))
     if service and service.page and owner:
-        return judge_page(world.pages, owner, service, tuple(one.to_text() for one in sight.data))
+        return judge_page(world, owner, service, tuple(one.to_text() for one in sight.data))
     if sight.state is State.EMPTY:
         return cannot_tell(f"{bare(name)} exists, without an address", sight.asked)
     if not is_top(name.parent()) and world.resolver.exists_for_every_name(name):
@@ -113,30 +133,35 @@ def gone(world: World, name: Name, sight: Sight, owner: Name | None = None) -> J
     why = sight.why
     if sight.aliases:
         why = f"{bare(name)} leads to {bare(sight.name)}. {why}"
-    if world.mine.has_name(name) and not sight.aliases:
+    service = service_of((sight.name,))
+    if world.mine.has_name(name) and not sight.aliases and not service:
         return cannot_tell(f"in your list, and not on the internet: {why}", sight.asked)
     if is_top(sight.zone):
-        return stray(f"{why}. It was never registered, or it expired or is on hold", sight.asked)
-    service = service_of((sight.name,))
-    claim = service.claim if service else None
-    if doubt := doubt_about(world, name, sight, service, owner):
-        return look_again(f"{why}. {doubt}", sight.asked, claim=claim)
-    return stray(why, sight.asked, claim=claim)
+        why = f"{why}. It was never registered, or it expired or is on hold"
+    proof = Proof(
+        why,
+        sight.asked,
+        (name, *sight.aliases, sight.name),
+        service.claim if service else None,
+        () if is_top(sight.zone) else come_and_go(sight, service, owner),
+    )
+    return judged(world, proof)
 
 
-def doubt_about(
-    world: World, name: Name, sight: Sight, service: Service | None, owner: Name | None
-) -> str | None:
-    """Why something may still use a name that does not exist now."""
-    doubts = {
-        "But it is in your list": world.mine.has_name(name),
-        "Such names are used inside networks": sight.zone == dns.name.root,
-        "It looks like a name from inside a network": looks_internal(sight.name),
-        "Such a name may only exist while a certificate is renewed": owner is not None
-        and owner.labels[0].lower().startswith(CHALLENGE),
-        f"That is not proof: {service.off if service else ''}": service and service.off,
-    }
-    return next((doubt for doubt, holds in doubts.items() if holds), None)
+def come_and_go(sight: Sight, service: Service | None, owner: Name | None) -> tuple[str, ...]:
+    """Why something may still use a name that does not exist now, in a domain that does."""
+    first = owner.labels[0].lower() if owner else b""
+    works = {label.lower() for label in owner.labels} & WORKING if owner else set()
+    return holding(
+        {
+            "Such names are used inside networks": sight.zone == dns.name.root,
+            "Such a name may only exist while a certificate is renewed": first == CHALLENGE,
+            "It looks like a proof of ownership, which may lead to a name that never existed": (
+                (first.startswith(b"_") and not works) or TOKEN.match(sight.name.labels[0])
+            ),
+            f"That is not proof: {service.off if service else ''}": service and service.off,
+        }
+    )
 
 
 def look_at(world: World, name: Name, kind: RdataType) -> tuple[Sight | None, Judgement | None]:
