@@ -108,7 +108,7 @@ def test_a_list_that_cannot_be_had_stays_as_it_was() -> None:
     assert fresh.missing == ["AWS", "Fastly"]
 
 
-@pytest.mark.parametrize("text", ["", "{", "[]", '{"version": 9}'])
+@pytest.mark.parametrize("text", ["", "{", "[]", '{"version": 9}', '{"version": 1, "dates": {}}'])
 def test_a_damaged_file_is_named(tmp_path: Path, text: str) -> None:
     (tmp_path / "ranges.json").write_text(text)
     with pytest.raises(RangesError, match="writes it again"):

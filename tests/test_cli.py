@@ -48,6 +48,7 @@ def test_help_names_every_exit_code() -> None:
         (["check", "x", "--mine-is-complete"], "needs a list"),
         (["check", "x", "--quiet", "--all"], "exclude"),
         (["check", "-", "-"], "once"),
+        (["check", "-", "--mine-file", "-"], "once"),
         (["check", "x\x1b[31m", "--no\x1b[31m"], "\\u{1b}"),
     ],
 )

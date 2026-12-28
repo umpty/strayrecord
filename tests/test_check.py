@@ -360,7 +360,7 @@ def test_a_zone_that_only_the_own_resolver_finds(shop: Shop) -> None:
         return reply
 
     shop.internet.servers[OWN] = inside
-    assert "resolver of this machine does find" in shop.verdict("a NS ns1.awsdns-01.com.")["why"]
+    assert "own resolver does find" in shop.verdict("a NS ns1.awsdns-01.com.")["why"]
 
 
 def test_a_network_that_answers_for_everybody_stops_every_question(shop: Shop) -> None:

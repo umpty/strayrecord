@@ -203,4 +203,7 @@ def load(file: Path) -> Ranges | None:
         raise RangesError(f"{file} is damaged. 'strayrecord ranges' writes it again") from None
     if not isinstance(document, dict) or document.get("version") != VERSION:
         raise RangesError(f"{file} is of another version. 'strayrecord ranges' writes it again")
-    return Ranges(document["dates"], document["networks"])
+    dates, networks = document.get("dates"), document.get("networks")
+    if not (dates and isinstance(dates, dict) and isinstance(networks, dict)):
+        raise RangesError(f"{file} is damaged. 'strayrecord ranges' writes it again")
+    return Ranges(dates, networks)

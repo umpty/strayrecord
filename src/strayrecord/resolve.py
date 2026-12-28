@@ -359,8 +359,8 @@ class Resolver:
             knows = self._own_knows(name)
             if knows is not False:
                 return unknown(
-                    f"{bare(name)} does not exist on the internet, but the resolver of this "
-                    f"machine {'knows it' if knows else 'gives no answer about it'}, "
+                    f"{bare(name)} does not exist on the internet, but your own "
+                    f"resolver {'knows it' if knows else 'gives no answer about it'}, "
                     "so it may exist inside this network"
                 )
         speakers = "name server says" if len(denied) == 1 else "name servers say"
