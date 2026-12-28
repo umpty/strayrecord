@@ -3,6 +3,7 @@ import errno
 import os
 import signal
 import sys
+import traceback
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, override
@@ -180,4 +181,8 @@ def main(given: list[str] | None = None, outside: Outside | None = None) -> int:
         if error.errno != CLOSED_PIPE:
             sys.stderr.write(f"{PROGRAM}: {error.strerror}\n")
             return NOT_FINISHED
+    except Exception:  # noqa: BLE001  # the code of a crash would say that something is stray
+        traceback.print_exc()
+        sys.stderr.write(f"{PROGRAM}: this is a fault of {PROGRAM}, nothing is known\n")
+        return NOT_FINISHED
     return CLEAN
