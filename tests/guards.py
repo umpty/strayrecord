@@ -28,6 +28,13 @@ GUARDS = [
     ("wire.py", "        if not is_public(address):", "        if False:"),
     ("run.py", "    if not second.is_stray:", "    if False:"),
     ("run.py", "        if again:", "        if False:"),
+    ("resolve.py", "if rrset.rdclass == dns.rdataclass.IN", ""),
+    (
+        "cli.py",
+        'nothing is known\\n")\n        return NOT_FINISHED',
+        'nothing is known\\n")\n        return FOUND',
+    ),
+    ("judge/server.py", "    if not message.flags & dns.flags.AA:\n        return True\n", ""),
     ("judge/name.py", "sight.zone == dns.name.root,", "False,"),
     ("judge/name.py", "looks_internal(sight.name),", "False,"),
     ("judge/name.py", "service and service.off,", "False,"),

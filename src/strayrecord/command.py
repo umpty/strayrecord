@@ -100,8 +100,6 @@ def read_zones(options: argparse.Namespace, outside: Outside) -> list[Zone]:
     given: list[str] = options.zones
     origin = zone_name(options.origin) if options.origin else None
     if options.account is None:
-        if given.count("-") > 1:
-            raise StopError("the standard input can only be read once", WRONG_USAGE)
         zones = [reading(Path(one), partial(read_file, Path(one), origin=origin)) for one in given]
     else:
         if options.origin:
@@ -177,6 +175,10 @@ def run_check(options: argparse.Namespace, outside: Outside) -> int:
     started = now()
     if options.quiet and options.all:
         raise StopError("--quiet and --all exclude each other", WRONG_USAGE)
+    files = [*map(str, (*options.mine_file, options.accept)), *options.zones]
+    if files.count("-") > 1:
+        raise StopError("the standard input can only be read once", WRONG_USAGE)
+    own = own_resolvers() if options.resolver is None else resolvers(options)
     accepted: list[Accepted] = []
     if options.accept:
         accepted = reading(options.accept, lambda raw: read_accepted(raw.decode("utf-8")))
@@ -187,7 +189,7 @@ def run_check(options: argparse.Namespace, outside: Outside) -> int:
         mine,
         ranges,
         lambda: Wire(outside.route, outside.pause, outside.patience),
-        own_resolvers() if options.resolver is None else resolvers(options),
+        own,
         Pages(AGENT, outside.route) if options.http else None,
         options.wait,
         progress,

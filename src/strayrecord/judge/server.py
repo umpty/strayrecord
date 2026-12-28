@@ -91,7 +91,7 @@ def answers_for(world: World, zone: Name, server: Name, addresses: tuple[str, ..
     if world.is_served(zone):
         return stray(f"{why}. Other name servers do", proof)
     if world.resolver.own_finds_zone(zone):
-        return look_again(f"{why}. The resolver of this machine does find the zone", proof)
+        return look_again(f"{why}. Your own resolver does find the zone", proof)
     return stray(f"{why}. No name server of the zone does", proof)
 
 

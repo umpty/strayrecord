@@ -45,7 +45,7 @@ class Check:
             resolver.check_own()
             if resolver.own_makes_up_names:
                 self.notes.append(
-                    "the resolver of this machine says of every name that it exists, "
+                    "your own resolver says of every name that it exists, "
                     "so names that only exist inside this network are not recognized"
                 )
         return {

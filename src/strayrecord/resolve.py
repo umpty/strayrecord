@@ -13,11 +13,13 @@ from enum import Enum, auto
 import dns.flags
 import dns.name
 import dns.rcode
+import dns.rdataclass
 import dns.rdatatype
 from dns.message import Message
 from dns.name import Name
 from dns.rdata import Rdata
 from dns.rdatatype import RdataType
+from dns.rrset import RRset
 
 from strayrecord.model import Asked, bare
 from strayrecord.wire import NO_IPV6, Wire
@@ -110,8 +112,13 @@ ROOT_CUT = Cut(
 )
 
 
+def of_the_internet(section: list[RRset]) -> Iterator[RRset]:
+    """Records of other classes have the same types and hold something else."""
+    return (rrset for rrset in section if rrset.rdclass == dns.rdataclass.IN)
+
+
 def find(message: Message, owner: Name, kind: RdataType) -> tuple[Rdata, ...]:
-    for rrset in message.answer:
+    for rrset in of_the_internet(message.answer):
         if rrset.name == owner and rrset.rdtype == kind:
             return tuple(rrset)
     return ()
@@ -125,7 +132,7 @@ def target(data: Rdata) -> Name:
 
 def denial(message: Message, zone: Name, name: Name) -> Name | None:
     """The zone whose start of authority says that there is nothing here."""
-    for rrset in message.authority:
+    for rrset in of_the_internet(message.authority):
         if rrset.rdtype == SOA and name.is_subdomain(rrset.name) and rrset.name.is_subdomain(zone):
             return rrset.name
     return None
@@ -151,7 +158,7 @@ def referral(message: Message, zone: Name, name: Name) -> Cut | None:
     """The zone below this one that the server points to."""
     if message.rcode() != dns.rcode.NOERROR or message.answer:
         return None
-    for rrset in message.authority:
+    for rrset in of_the_internet(message.authority):
         below = rrset.name.canonicalize()
         if (
             rrset.rdtype == NS
@@ -171,7 +178,7 @@ def glue(message: Message, server: Name, zone: Name) -> tuple[str, ...]:
     return tuple(
         record.to_text()
         for kind in (A, AAAA)
-        for rrset in message.additional
+        for rrset in of_the_internet(message.additional)
         if rrset.name == server and rrset.rdtype == kind
         for record in rrset
     )
@@ -239,7 +246,10 @@ class Resolver:
         """Whether any other name beside this one exists too, because of a wildcard."""
         parent = name.parent()
         if parent not in self._wild:
-            sight = self._see(beside(parent), A)
+            try:
+                sight = self._see(beside(parent), A)
+            except dns.name.NameTooLong:
+                return False
             self._wild[parent] = sight.state in {State.FOUND, State.EMPTY}
         return self._wild[parent]
 
@@ -359,8 +369,8 @@ class Resolver:
             knows = self._own_knows(name)
             if knows is not False:
                 return unknown(
-                    f"{bare(name)} does not exist on the internet, but the resolver of this "
-                    f"machine {'knows it' if knows else 'gives no answer about it'}, "
+                    f"{bare(name)} does not exist on the internet, but your own "
+                    f"resolver {'knows it' if knows else 'gives no answer about it'}, "
                     "so it may exist inside this network"
                 )
         speakers = "name server says" if len(denied) == 1 else "name servers say"

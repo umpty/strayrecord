@@ -341,6 +341,19 @@ def test_a_server_that_only_has_the_zone_above_is_stray(shop: Shop) -> None:
     assert "NXDOMAIN" in found["why"]
 
 
+def test_a_server_that_only_passes_answers_on_is_stray(shop: Shop) -> None:
+    def resolver(query: Message) -> Message:
+        reply = answer_from(shop.internet.zones[OWNER[0]], query)
+        reply.flags &= ~dns.flags.AA
+        return reply
+
+    shop.internet.servers["205.251.196.1"] = resolver
+    shop.internet.zone("awsdns-01.com.", CLOUD, "ns A 205.251.196.1\n")
+    found = shop.verdict("a NS ns.awsdns-01.com.")
+    assert found["verdict"] == "stray"
+    assert "not as a server of the zone" in found["why"]
+
+
 def test_a_server_that_only_works_on_one_address(shop: Shop) -> None:
     shop.internet.zone("awsdns-01.com.", CLOUD, f"ns A {CLOUD[0]}\nns A {OWNER[0]}\n")
     findings = json.loads(shop.check("@ NS ns.awsdns-01.com.\n", "--json"))["findings"]
@@ -360,7 +373,7 @@ def test_a_zone_that_only_the_own_resolver_finds(shop: Shop) -> None:
         return reply
 
     shop.internet.servers[OWN] = inside
-    assert "resolver of this machine does find" in shop.verdict("a NS ns1.awsdns-01.com.")["why"]
+    assert "own resolver does find" in shop.verdict("a NS ns1.awsdns-01.com.")["why"]
 
 
 def test_a_network_that_answers_for_everybody_stops_every_question(shop: Shop) -> None:
