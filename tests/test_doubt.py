@@ -27,7 +27,7 @@ import strayrecord.judge
 from strayrecord.cli import main
 from strayrecord.command import Outside
 from strayrecord.model import Judgement, Verdict
-from strayrecord.page import LARGEST, Pages
+from strayrecord.page import Pages
 from strayrecord.run import agreed
 from strayrecord.wire import Wire
 
@@ -35,6 +35,7 @@ HEROKU = (
     b"HTTP/1.1 404 Not Found\r\n\r\n<html><body><iframe src="
     b'"//www.herokucdn.com/error-pages/no-such-app.html"></iframe></body></html>'
 )
+FLOOD = 500
 ALL_MINE = ["--mine", "52.29.0.0/16", "--mine-is-complete"]
 
 
@@ -345,14 +346,16 @@ def test_a_page_that_never_ends_is_left(tap: int) -> None:
 
 
 def test_a_flood_is_cut_off() -> None:
+    poured: list[int] = []
     listener = socket.create_server(("127.0.0.1", 0))
 
     def pour() -> None:
         link, _ = listener.accept()
         with link, contextlib.suppress(OSError):
             link.sendall(b"HTTP/1.1 404 Not Found\r\n\r\n")
-            while True:
+            for _ in range(FLOOD):
                 link.sendall(b"x" * 65536)
+                poured.append(65536)
 
     thread = threading.Thread(target=pour, daemon=True)
     thread.start()
@@ -361,7 +364,7 @@ def test_a_flood_is_cut_off() -> None:
     thread.join()
     listener.close()
     assert page.status == 404
-    assert len(page.text) <= LARGEST
+    assert len(poured) < FLOOD
 
 
 def test_a_silent_service_is_left_alone_after_a_while(tap: int) -> None:

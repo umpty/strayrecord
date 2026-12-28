@@ -11,6 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parents[1]
 PATIENCE = 600
+MEMORY_IN_KB = 6 * 1024 * 1024
 GUARDS = [
     ("resolve.py", "    if not message.flags & dns.flags.AA:\n        return False\n", ""),
     (
@@ -182,7 +183,8 @@ GUARDS = [
 
 
 def is_noticed(place: Path) -> bool:
-    command = ["uv", "run", "--quiet", "pytest", "-x", "-q", "--no-cov"]
+    limited = f"ulimit -v {MEMORY_IN_KB} && exec uv run --quiet pytest -x -q --no-cov"
+    command = ["bash", "-c", limited]
     try:
         result = subprocess.run(
             command, cwd=place, check=False, capture_output=True, timeout=PATIENCE
