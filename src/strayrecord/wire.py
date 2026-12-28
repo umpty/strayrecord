@@ -66,6 +66,7 @@ class Wire:
     route: Route = straight
     pause: float = 0.05
     patience: float = 2.0
+    has_ipv6: bool = True
     stopped: threading.Event = field(default_factory=threading.Event)
     _guard: threading.Lock = field(default_factory=threading.Lock)
     _free: dict[str, float] = field(default_factory=dict)
@@ -82,6 +83,8 @@ class Wire:
         shown = f"{bare(server)} ({address})" if server else address
         if not is_public(address):
             return Reply(None, asked(shown, name, kind, "not asked, it is not on the internet"))
+        if ":" in address and not self.has_ipv6:
+            return Reply(None, asked(shown, name, kind, NO_IPV6))
         return self._ask(address, name, kind, shown, 0)
 
     def ask_own(self, address: str, name: Name, kind: RdataType) -> Reply:

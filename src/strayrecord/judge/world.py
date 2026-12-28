@@ -13,6 +13,21 @@ from strayrecord.ranges import Ranges
 from strayrecord.resolve import Resolver
 
 TOP = dns.name.from_text("com.")
+SECOND_LEVELS = {
+    b"ac",
+    b"co",
+    b"com",
+    b"edu",
+    b"go",
+    b"gov",
+    b"ltd",
+    b"me",
+    b"ne",
+    b"net",
+    b"or",
+    b"org",
+    b"plc",
+}
 INSIDE_ONLY = {
     b"ad",
     b"corp",
@@ -39,6 +54,7 @@ class World:
     resolver: Resolver
     pages: Pages | None = None
     obstacle: str | None = None
+    zones: tuple[Zone, ...] = ()
     _served: dict[Name, bool] = field(default_factory=dict)
 
     def is_served(self, zone: Name) -> bool:
@@ -60,6 +76,17 @@ def is_top(name: Name) -> bool:
     return len(name.labels) == len(TOP.labels)
 
 
+def is_registry(name: Name) -> bool:
+    """Whether domains are registered right below this name, so what is gone there can be bought."""
+    if is_top(name):
+        return True
+    return (
+        len(name.labels) == len(TOP.labels) + 1
+        and len(name.labels[1]) == len(b"uk")
+        and name.labels[0].lower() in SECOND_LEVELS
+    )
+
+
 def of_several(judgements: Iterable[Judgement], what: str) -> Judgement:
     """What holds for something with more than one end. It is stray when no end is left."""
     every = list(judgements)
@@ -70,7 +97,9 @@ def of_several(judgements: Iterable[Judgement], what: str) -> Judgement:
             return one
     lost = [one for one in every if one.is_stray]
     if lost:
-        return look_again(f"only a part of {what} is stray: {lost[0].why}", lost[0].asked)
+        return look_again(
+            f"only a part of {what} is stray: {lost[0].why}", lost[0].asked, seems_gone=True
+        )
     return next((one for one in every if not one.settled), every[0])
 
 
@@ -83,4 +112,5 @@ def led_to(name: Name, found: Judgement) -> Judgement:
         found.part,
         found.claim,
         found.asked,
+        found.seems_gone,
     )

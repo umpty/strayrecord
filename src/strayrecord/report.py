@@ -77,6 +77,7 @@ def one_finding(finding: Finding) -> dict[str, object]:
         "to": finding.record.to,
         "verdict": judgement.verdict.value,
         "settled": judgement.settled,
+        "seems_gone": judgement.seems_gone,
         "why": clean(judgement.why, LONGEST_REASON),
         "part": judgement.part and clean(judgement.part, LONGEST_REASON),
         "claim": judgement.claim,

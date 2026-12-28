@@ -12,10 +12,11 @@ from dns.name import Name
 from dns.rdtypes.txtbase import TXTBase
 
 from strayrecord.judge.address import judge_network
-from strayrecord.judge.name import follow, look_at
+from strayrecord.judge.name import along, follow, look_at
+from strayrecord.judge.way import Seen, Step, Way
 from strayrecord.judge.world import World
 from strayrecord.mine import Network
-from strayrecord.model import Judgement, Record, Verdict, bare, cannot_tell, in_use, look_again
+from strayrecord.model import Judgement, Verdict, bare, cannot_tell, in_use, look_again
 from strayrecord.show import form, proof_for, text_of
 
 A = dns.rdatatype.A
@@ -29,13 +30,13 @@ SITE = re.compile(r"https://([^/:,;?#\s]+)", re.IGNORECASE)
 TERM = re.compile(r"[+?~-]?([a-z0-9]+)([:=/]?)(.*)", re.IGNORECASE)
 
 
-def judge_text(world: World, record: Record, data: TXTBase) -> Judgement:
+def judge_text(world: World, way: Way, data: TXTBase) -> Judgement:
     text = text_of(data)
     known = form(text)
     if known == "SPF":
-        return together(Senders(world, record.owner).parts(text), "nobody else sends mail")
+        return together(Senders(world).parts(text, way), "nobody else sends mail")
     if known in {"DMARC", "TLS reports"}:
-        return together(reports(world, text), "no reports go elsewhere")
+        return together(reports(world, way, text), "no reports go elsewhere")
     return cannot_tell(purpose(text, known))
 
 
@@ -63,6 +64,7 @@ def together(parts: Iterator[Judgement], when_none: str) -> Judgement:
             part=", ".join(dict.fromkeys(one.part or "" for one in lost)),
             claim=next((one.claim for one in lost if one.claim), None),
             asked=tuple(asked for one in lost for asked in one.asked),
+            seems_gone=True,
         )
     doubtful = [one for one in every if not one.settled]
     if doubtful:
@@ -71,6 +73,7 @@ def together(parts: Iterator[Judgement], when_none: str) -> Judgement:
             tuple(asked for one in doubtful for asked in one.asked),
             part=", ".join(dict.fromkeys(one.part or "" for one in doubtful)),
             claim=next((one.claim for one in doubtful if one.claim), None),
+            seems_gone=any(one.seems_gone for one in doubtful),
         )
     if not every:
         return in_use(f"says that {when_none}")
@@ -86,7 +89,7 @@ def domain(text: str) -> Name | None:
         return None
 
 
-def reports(world: World, text: str) -> Iterator[Judgement]:
+def reports(world: World, way: Way, text: str) -> Iterator[Judgement]:
     """The places outside the zone that get reports. Whose mailbox it is, is never shown."""
     for found in (*MAIL.finditer(text), *SITE.finditer(text)):
         name = domain(found[1])
@@ -95,9 +98,11 @@ def reports(world: World, text: str) -> Iterator[Judgement]:
             yield look_again("it is not a name", part=part)
         elif world.is_own(name):
             if world.zone.find(name) is None:
-                yield replace(follow(world, name), part=part)
+                yield replace(follow(world, way, name), part=part)
         else:
-            sight, problem = look_at(world, name, MX if found[0].lower().startswith("m") else A)
+            sight, problem = look_at(
+                world, way, name, MX if found[0].lower().startswith("m") else A
+            )
             seen = cannot_tell("exists", sight.asked) if sight else None
             yield replace(problem or seen or cannot_tell("exists"), part=part)
 
@@ -112,13 +117,12 @@ def network_in(value: str) -> Network | None:
 class Senders:
     """Walks through a list of senders and the lists that it includes."""
 
-    def __init__(self, world: World, owner: Name) -> None:
+    def __init__(self, world: World) -> None:
         self.world = world
-        self.owner = owner
         self.lookups = 0
         self.seen: set[Name] = set()
 
-    def parts(self, text: str, path: str = "") -> Iterator[Judgement]:
+    def parts(self, text: str, way: Way, path: str = "") -> Iterator[Judgement]:
         for term in text.split()[1:]:
             found = TERM.fullmatch(term)
             if found is None:
@@ -129,18 +133,18 @@ class Senders:
                 yield look_again("receivers do not know it", part="a part of the text")
             elif word in {"ip4", "ip6"}:
                 if not path:
-                    yield self.network(word, value)
+                    yield self.network(way, word, value)
             elif word in NAMED:
-                yield from self.name(word, value if found[2] in {":", "="} else "", path)
+                yield from self.name(word, value if found[2] in {":", "="} else "", way, path)
 
-    def network(self, word: str, value: str) -> Judgement:
+    def network(self, way: Way, word: str, value: str) -> Judgement:
         network = network_in(value)
         if network is None:
             return look_again("it is not an address or a network", part=word)
         shown = str(network.network_address) if network.num_addresses == 1 else str(network)
-        return replace(judge_network(self.world, network), part=f"{word}:{shown}")
+        return replace(judge_network(self.world, way, network), part=f"{word}:{shown}")
 
-    def name(self, word: str, value: str, path: str) -> Iterator[Judgement]:
+    def name(self, word: str, value: str, way: Way, path: str) -> Iterator[Judgement]:
         self.lookups += 1
         value = value.partition("/")[0]
         if not value:
@@ -157,16 +161,16 @@ class Senders:
         elif name is None:
             yield look_again("it is not a name", part=part)
         elif word in {"include", "redirect"}:
-            yield from self.included(name, part)
+            yield from self.included(name, way, part)
         elif self.world.is_own(name):
             there = word == "a" or self.world.zone.find(name) is None
-            here = follow(self.world, name) if there else cannot_tell("in the zone")
+            here = follow(self.world, way, name) if there else cannot_tell("in the zone")
             yield replace(here, part=part)
         else:
-            sight, problem = look_at(self.world, name, MX if word == "mx" else A)
+            sight, problem = look_at(self.world, way, name, MX if word == "mx" else A)
             yield replace(problem or cannot_tell("exists", sight.asked if sight else ()), part=part)
 
-    def included(self, name: Name, part: str) -> Iterator[Judgement]:
+    def included(self, name: Name, way: Way, part: str) -> Iterator[Judgement]:
         if name in self.seen:
             yield look_again("it was included before", part=part)
             return
@@ -174,15 +178,18 @@ class Senders:
         if self.world.is_own(name):
             here = self.world.zone.find(name)
             if here is None:
-                yield replace(follow(self.world, name), part=part)
+                yield replace(follow(self.world, way, name), part=part)
                 return
             texts = [text_of(one.data) for one in here if isinstance(one.data, TXTBase)]
+            shown = tuple(one.data for one in here if isinstance(one.data, TXTBase))
+            way = way.to(Step(name, Seen.THIS, TXT, shown))
         else:
-            sight, problem = look_at(self.world, name, TXT)
+            sight, problem = look_at(self.world, way, name, TXT)
             if sight is None:
                 yield replace(problem or look_again("it was not looked at"), part=part)
                 return
             texts = [text_of(one) for one in sight.data]
+            way = along(way, sight)
         lists = [text for text in texts if form(text) == "SPF"]
         if len(lists) != 1:
             yield look_again(
@@ -191,4 +198,4 @@ class Senders:
             )
             return
         yield replace(cannot_tell("exists"), part=part)
-        yield from self.parts(lists[0], f"{part} > ")
+        yield from self.parts(lists[0], way, f"{part} > ")

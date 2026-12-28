@@ -27,7 +27,7 @@ from tests.internet import CLOUD, OWN, OWNER, TOPS, WEB, Resolver, answer_from, 
         ("a HTTPS 1 www.lapsed.org.", "lapsed.org does not exist"),
         ("a NS ns1.lapsed.org.", "lapsed.org does not exist"),
         ("a NS ns9", "not in the zone, and ns9.winkel.nl does not exist"),
-        ("a NS ns-1.awsdns-01.com.", "does not know the zone a.winkel.nl"),
+        ("a NS ns-8.awsdns-01.com.", "does not know the zone a.winkel.nl"),
         ('a TXT "v=spf1 include:lapsed.org -all"', "only include:lapsed.org"),
         ('a TXT "v=spf1 " "redirect=_spf.lapsed.org"', "only redirect:_spf.lapsed.org"),
         ('a TXT "v=spf1 a:lapsed.org mx:lapsed.org -all"', "only mx:lapsed.org"),
@@ -221,11 +221,11 @@ class TestNothingButProof:
 
     def test_a_name_that_the_network_knows(self, shop: Shop) -> None:
         shop.internet.servers[OWN] = Resolver(knows={"gone.azurewebsites.net."})
-        assert "knows it" in self.not_certain(shop)
+        assert "Your own resolver knows" in self.not_certain(shop)
 
     def test_a_network_that_says_nothing(self, shop: Shop) -> None:
         shop.internet.servers[OWN] = fails
-        assert "gives no answer about it" in self.not_certain(shop)
+        assert "gives no answer about" in self.not_certain(shop)
 
     def test_a_network_that_answers_for_everybody(self, shop: Shop) -> None:
         shop.internet.servers["192.0.2.53"] = fails
@@ -286,7 +286,7 @@ def test_without_the_ranges_no_address_is_stray(shop: Shop) -> None:
 
 
 def test_your_own_server_may_only_answer_inside(shop: Shop) -> None:
-    record = "a NS ns-1.awsdns-01.com."
+    record = "a NS ns-8.awsdns-01.com."
     assert "own server" in shop.verdict(record, "--mine", CLOUD[0])["why"]
 
 
@@ -333,10 +333,10 @@ def test_a_balancer_that_knows_no_zones_is_not_stray(shop: Shop) -> None:
 
 def test_a_server_that_only_has_the_zone_above_is_stray(shop: Shop) -> None:
     shop.internet.zone("winkel.nl.", CLOUD, "")
-    text = f"$ORIGIN winkel.nl.\n@ 60 SOA x h 1 2 3 4 5\n@ NS ns-1.awsdns-01.com.\nother A {WEB}\n"
+    text = f"$ORIGIN winkel.nl.\n@ 60 SOA x h 1 2 3 4 5\n@ NS ns-8.awsdns-01.com.\nother A {WEB}\n"
     zone = dns.zone.from_text(text, origin="winkel.nl.", relativize=False)
     shop.internet.zones[CLOUD[0]][dns.name.from_text("winkel.nl.")] = zone
-    found = shop.verdict("a NS ns-1.awsdns-01.com.")
+    found = shop.verdict("a NS ns-8.awsdns-01.com.")
     assert found["verdict"] == "stray"
     assert "NXDOMAIN" in found["why"]
 
@@ -373,7 +373,7 @@ def test_a_zone_that_only_the_own_resolver_finds(shop: Shop) -> None:
         return reply
 
     shop.internet.servers[OWN] = inside
-    assert "own resolver does find" in shop.verdict("a NS ns-1.awsdns-01.com.")["why"]
+    assert "Your own resolver knows a.winkel.nl" in shop.verdict("a NS ns-8.awsdns-01.com.")["why"]
 
 
 def test_a_network_that_answers_for_everybody_stops_every_question(shop: Shop) -> None:

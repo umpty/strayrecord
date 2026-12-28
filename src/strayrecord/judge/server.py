@@ -1,8 +1,6 @@
 """Judges name servers: whether they answer for the zone that is given to them."""
 
-import re
-from dataclasses import dataclass, field
-from enum import Enum, auto
+from functools import partial
 
 import dns.flags
 import dns.name
@@ -12,50 +10,20 @@ from dns.message import Message
 from dns.name import Name
 
 from strayrecord.judge.name import look_at, missing
-from strayrecord.judge.proof import Proof, holding, judged
+from strayrecord.judge.proof import NoSuchZone, Proof, judged
+from strayrecord.judge.way import Seen, Step, Way
 from strayrecord.judge.world import World
-from strayrecord.model import Asked, Judgement, Record, bare, in_use, look_again
-from strayrecord.resolve import State, denial, find, target
+from strayrecord.model import Asked, Judgement, bare, in_use, look_again
+from strayrecord.resolve import Hearing, Said, State, denial, find, hear, target
 from strayrecord.wire import NO_IPV6
 
 SOA = dns.rdatatype.SOA
 A = dns.rdatatype.A
-MOST_ADDRESSES = 6
-MOST_NAMES = 5
+MOST_NAMES = 10
 KNOWS_NOTHING = {dns.rcode.REFUSED, dns.rcode.NOTAUTH}
-WHOLE_ZONES = re.compile(
-    r"ns-\d+\.awsdns-\d+\.(?:com|net|org|co\.uk)"
-    r"|ns\d+-\d+\.azure-dns\.(?:com|net|org|info)"
-    r"|ns-cloud-[a-z]\d+\.googledomains\.com"
-    r"|[a-z]+\.ns\.cloudflare\.com"
-    r"|ns[1-3]\.digitalocean\.com"
-)
 
 
-class Says(Enum):
-    """What a server says about a name."""
-
-    YES = auto()
-    NO = auto()
-    UNCLEAR = auto()
-
-
-@dataclass
-class Hearing:
-    """The answers of one server on all of its addresses."""
-
-    asked: list[Asked] = field(default_factory=list)
-    said: list[Says] = field(default_factory=list)
-
-    def all_say(self, wanted: Says) -> bool:
-        return bool(self.said) and all(one is wanted for one in self.said)
-
-    @property
-    def answers(self) -> str:
-        return " and ".join(sorted({one.answer for one in self.asked})) or NO_IPV6
-
-
-def addresses_of(world: World, server: Name) -> tuple[tuple[str, ...], Judgement | None]:
+def addresses_of(world: World, way: Way, server: Name) -> tuple[tuple[str, ...], Judgement | None]:
     """The addresses in the zone go first: for a server below its own zone there are no others."""
     here = tuple(
         record.data.to_text() for record in world.zone.at(server) if record.kind in {"A", "AAAA"}
@@ -63,124 +31,106 @@ def addresses_of(world: World, server: Name) -> tuple[tuple[str, ...], Judgement
     if here:
         return here, None
     if world.is_own(server):
-        return (), None if world.zone.find(server) else missing(world, server)
-    _, problem = look_at(world, server, A)
+        return (), None if world.zone.find(server) else missing(world, way, server)
+    _, problem = look_at(world, way, server, A)
     if problem:
         return (), problem
     return world.resolver.addresses(server), None
 
 
-def meaning(message: Message | None, name: Name) -> Says:
+def meaning(message: Message | None, name: Name) -> Said:
     """Whether a server has a name. A fault of the server says nothing."""
     if message is None:
-        return Says.UNCLEAR
+        return Said.UNCLEAR
     if message.rcode() in KNOWS_NOTHING:
-        return Says.NO
+        return Said.NO
     if message.rcode() not in {dns.rcode.NOERROR, dns.rcode.NXDOMAIN}:
-        return Says.UNCLEAR
+        return Said.UNCLEAR
     if not message.flags & dns.flags.AA:
-        return Says.UNCLEAR if message.answer else Says.NO
+        return Said.UNCLEAR if message.answer else Said.NO
     if message.answer:
-        return Says.YES
+        return Said.YES
     above = denial(message, dns.name.root, name)
-    return Says.NO if above is not None and above != name else Says.UNCLEAR
+    return Said.NO if above is not None and above != name else Said.UNCLEAR
 
 
-def hear(world: World, server: Name, addresses: tuple[str, ...], zone: Name) -> Hearing:
+def asks_for(world: World, server: Name, zone: Name, asked: list[Asked], address: str) -> Said:
     """Asks for the start of the zone, and where that is not there for the name itself."""
-    heard = Hearing()
-    for address in addresses[:MOST_ADDRESSES]:
-        reply = world.resolver.wire.ask(address, zone, SOA, server)
-        heard.asked.append(reply.asked)
-        said = meaning(reply.message, zone)
-        if said is Says.YES and not find(reply.message or Message(), zone, SOA):
-            said = Says.UNCLEAR
-        if said is not Says.YES:
-            other = world.resolver.wire.ask(address, zone, A, server)
-            heard.asked.append(other.asked)
-            also = meaning(other.message, zone)
-            said = Says.NO if said is also is Says.NO else Says.UNCLEAR
-        heard.said.append(said)
-    return heard
+    reply = world.resolver.wire.ask(address, zone, SOA, server)
+    if reply.asked.answer == NO_IPV6:
+        return Said.NO_IPV6
+    asked.append(reply.asked)
+    said = meaning(reply.message, zone)
+    if said is Said.YES and reply.message and find(reply.message, zone, SOA):
+        return Said.YES
+    other = world.resolver.wire.ask(address, zone, A, server)
+    asked.append(other.asked)
+    return Said.NO if said is meaning(other.message, zone) is Said.NO else Said.UNCLEAR
 
 
-def judge_server(world: World, record: Record, name: Name) -> Judgement:
-    server, zone = name.canonicalize(), record.owner
+def judge_server(world: World, way: Way, name: Name) -> Judgement:
+    server, zone = name.canonicalize(), way.record.owner
     if world.obstacle:
         return look_again(world.obstacle)
-    addresses, problem = addresses_of(world, server)
+    addresses, problem = addresses_of(world, way, server)
     if problem:
-        return about_the_zone(world, zone, problem)
+        return problem
     if not addresses:
         return look_again(f"{bare(server)} exists, without an address to ask")
-    heard = hear(world, server, addresses, zone)
-    if heard.all_say(Says.YES):
-        return in_use(f"answers for {bare(zone)}", tuple(heard.asked))
-    if heard.all_say(Says.NO):
-        return without_the_zone(world, zone, server, addresses, heard)
-    why = f"asked for {bare(zone)}, {bare(server)} says: {heard.answers}"
-    return look_again(why, tuple(heard.asked))
+    asked: list[Asked] = []
+    heard = hear(server, addresses, partial(asks_for, world, server, zone, asked))
+    if heard.all_say(Said.YES):
+        return in_use(f"answers for {bare(zone)}", tuple(asked))
+    if heard.all_say(Said.NO):
+        return without_the_zone(world, way, heard, asked)
+    answers = " and ".join(sorted({one.answer for one in asked})) or NO_IPV6
+    return look_again(f"asked for {bare(zone)}, {bare(server)} says: {answers}", tuple(asked))
 
 
-def names_at_stake(world: World, zone: Name) -> tuple[Name, ...]:
-    """A list with names below a delegation says that the delegation is needed."""
-    return () if zone == world.zone.name else (zone,)
+def without_the_zone(world: World, way: Way, heard: Hearing, asked: list[Asked]) -> Judgement:
+    """Some balancers know a few names and refuse the zone.
 
-
-def about_the_zone(world: World, zone: Name, server_is: Judgement) -> Judgement:
-    if not server_is.is_stray:
-        return server_is
-    names = names_at_stake(world, zone)
-    return judged(world, Proof(server_is.why, server_is.asked, names, server_is.claim))
-
-
-def without_the_zone(
-    world: World, zone: Name, server: Name, addresses: tuple[str, ...], heard: Hearing
-) -> Judgement:
-    """Some balancers know a few names and refuse the zone, so those names are asked too."""
-    used = list(dict.fromkeys((*world.zone.used_below(zone), *world.mine.listed_below(zone))))
-    below = Hearing()
-    for name in used[:MOST_NAMES]:
-        for address in addresses[:MOST_ADDRESSES]:
+    A name that such a server has proves that it is in use. One that it refuses proves nothing.
+    """
+    zone, server = way.record.owner, heard.server
+    answers = " and ".join(sorted({one.answer for one in asked}))
+    below = [name for one in world.zones or (world.zone,) for name in one.used_below(zone)]
+    for name in list(dict.fromkeys((*world.mine.listed_below(zone), *below)))[:MOST_NAMES]:
+        for address in heard.addresses:
             reply = world.resolver.wire.ask(address, name, A, server)
-            below.asked.append(reply.asked)
-            below.said.append(meaning(reply.message, name))
-    proof = (*heard.asked, *below.asked)
-    if Says.YES in below.said:
-        return in_use(f"refuses {bare(zone)} itself, and answers for names below it", proof)
-    knows_zones = bool(WHOLE_ZONES.fullmatch(bare(server)))
-    others = others_of(world, zone, server)
+            asked.append(reply.asked)
+            if meaning(reply.message, name) is Said.YES:
+                return in_use(
+                    f"refuses {bare(zone)} itself, and answers for {bare(name)}", tuple(asked)
+                )
     tail = "Other name servers do" if world.is_served(zone) else "No name server of the zone does"
-    why = f"{bare(server)} does not know the zone {bare(zone)}, it says: {heard.answers}. {tail}"
-    names = (*names_at_stake(world, zone), server)
-    doubts = {
-        "It is your own server and may only answer inside": is_your_own(world, server, addresses),
-        f"Nothing was heard of {others}, which the zone also has": others,
-        "Your own resolver does find the zone": world.resolver.own_finds_zone(zone),
-        "It may still know names below it": not knows_zones and not below.all_say(Says.NO),
-        "Not every name below it was asked": not knows_zones and len(used) > MOST_NAMES,
-    }
-    return judged(world, Proof(why, proof, names, doubts=holding(doubts)))
-
-
-def others_of(world: World, zone: Name, server: Name) -> str | None:
-    """Another server of the same zone that cannot be heard. One that is gone counts as heard."""
-    for record in world.zone.at(zone):
-        if record.kind != "NS" or isinstance(record.data, Name):
-            continue
-        other = target(record.data)
-        if other == server:
-            continue
-        addresses, _ = addresses_of(world, other)
-        if not addresses:
-            if world.is_own(other) or world.resolver.look(other, A).state is not State.GONE:
-                return bare(other)
-        elif Says.UNCLEAR in hear(world, other, addresses, zone).said:
-            return bare(other)
-    return None
-
-
-def is_your_own(world: World, server: Name, addresses: tuple[str, ...]) -> bool:
-    return server.is_subdomain(world.zone.name) or any(
-        world.mine.has_address(address) for address in addresses
+    proof = Proof(
+        why=f"{bare(server)} does not know the zone {bare(zone)}, it says: {answers}. {tail}",
+        way=way.to(Step(server, Seen.ADDRESSES)),
+        evidence=NoSuchZone(heard, others_of(world, way, server)),
+        asked=tuple(asked),
+        claim=None,
+        doubts=(),
     )
+    return judged(world, proof)
+
+
+def others_of(world: World, way: Way, server: Name) -> tuple[Hearing, ...]:
+    """What the other name servers of the same zone say. One that is gone has nothing to say."""
+    zone = way.record.owner
+    names = {
+        target(record.data)
+        for record in world.zone.at(zone)
+        if record.kind == "NS" and not isinstance(record.data, Name)
+    }
+    others = []
+    for other in sorted(names - {server}):
+        addresses, _ = addresses_of(world, way, other)
+        if addresses:
+            others.append(hear(other, addresses, partial(asks_for, world, other, zone, [])))
+        else:
+            is_gone = not world.is_own(other) and (
+                world.resolver.look(other, A).state is State.GONE
+            )
+            others.append(Hearing(other, (), {}, is_gone))
+    return tuple(others)

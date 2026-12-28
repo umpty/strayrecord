@@ -42,7 +42,7 @@ cdn A 172.64.0.1
 @ TXT "v=spf1 include:_spf.google.com include:_spf.supplier.nl include:mail.lapsed.org -all"
 @ TXT "google-site-verification=made-up"
 _dmarc TXT "v=DMARC1; p=none; rua=mailto:jan@lapsed.org"
-lame NS ns-1.awsdns-01.com.
+lame NS ns-8.awsdns-01.com.
 nsgone NS ns1.lapsed.org.
 failing NS ns-fails.awsdns-01.com.
 quiet NS ns-silent.awsdns-01.com.
@@ -113,7 +113,7 @@ def world() -> dict[str, tuple[tuple[str, ...], dict[str, str | None]]]:
         "github.io.": f"* A {WEB}\n",
         "herokuapp.com.": f"* A {WEB}\n",
         "google.com.": f'aspmx.l A {WEB}\n_spf TXT "v=spf1 ip4:20.50.0.0/16 -all"\n',
-        "awsdns-01.com.": f"ns-1 A {REFUSES}\nns-fails A {FAILS}\nns-silent A {SILENT}\n",
+        "awsdns-01.com.": f"ns-8 A {REFUSES}\nns-fails A {FAILS}\nns-silent A {SILENT}\n",
         "supplier.nl.": f'_spf TXT "v=spf1 include:mail.lapsed.org -all"\nlb1 A {BALANCER}\n',
     }
     return {

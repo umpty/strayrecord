@@ -6,9 +6,10 @@ root, and only what the servers of a zone say about that zone counts.
 
 import random
 import secrets
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
+from functools import partial
 
 import dns.flags
 import dns.name
@@ -22,7 +23,7 @@ from dns.rdatatype import RdataType
 from dns.rrset import RRset
 
 from strayrecord.model import Asked, bare
-from strayrecord.wire import Wire
+from strayrecord.wire import NO_IPV6, Wire
 
 A = dns.rdatatype.A
 AAAA = dns.rdatatype.AAAA
@@ -47,12 +48,14 @@ ROOT_SERVERS = {
     "l": "199.7.83.42",
     "m": "202.12.27.33",
 }
+ROOTS_ON_IPV6 = ("2001:503:ba3e::2:30", "2001:7fd::1")
 MOST_STEPS = 16
 MOST_ALIASES = 10
 MOST_LEVELS = 5
 DEEPEST = 3
 MOST_SERVERS = 6
 MOST_NAMED = 20
+MOST_ADDRESSES = 6
 ROOTS_TO_TRY = 4
 PRIVATE_ENDS = {
     b"corp",
@@ -80,12 +83,34 @@ class State(Enum):
     UNKNOWN = auto()
 
 
+class Said(Enum):
+    """What one address of a server says to a question, or why it says nothing."""
+
+    YES = auto()
+    NO = auto()
+    UNCLEAR = auto()
+    NO_IPV6 = auto()
+    NOT_ASKED = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class Hearing:
+    """What every address of one server says. A server that is gone has no address."""
+
+    server: Name
+    addresses: tuple[str, ...]
+    said: Mapping[str, Said]
+    is_gone: bool = False
+
+    def all_say(self, wanted: Said) -> bool:
+        """Where this machine has no IPv6, the other addresses of the server speak for it."""
+        heard = [one for one in self.said.values() if one is not Said.NO_IPV6]
+        return bool(heard) and all(one is wanted for one in heard)
+
+
 @dataclass(frozen=True, slots=True)
 class Sight:
-    """What the name servers of a name say about it.
-
-    A hidden name does not exist on the internet, and may exist inside the network.
-    """
+    """What the name servers of a name say about it."""
 
     state: State
     name: Name
@@ -94,7 +119,7 @@ class Sight:
     data: tuple[Rdata, ...] = ()
     asked: tuple[Asked, ...] = ()
     aliases: tuple[Name, ...] = ()
-    is_hidden: bool = False
+    hearings: tuple[Hearing, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,9 +235,10 @@ class Resolver:
 
     wire: Wire
     own: Sequence[str] = ()
-    own_makes_up_names: bool = False
+    liars: frozenset[str] = frozenset()
     _cuts: dict[Name, Cut] = field(default_factory=lambda: {ROOT: ROOT_CUT})
     _sights: dict[tuple[Name, RdataType], Sight] = field(default_factory=dict)
+    _said: dict[tuple[str, Name, RdataType], Message | None] = field(default_factory=dict)
     _wild: dict[Name, bool] = field(default_factory=dict)
 
     def obstacle(self) -> str | None:
@@ -222,6 +248,9 @@ class Resolver:
                 "something in this network answers DNS questions in place of the servers "
                 "they are meant for, so no answer is proof"
             )
+        self.wire.has_ipv6 = any(
+            self.wire.ask(address, ROOT, SOA).message for address in ROOTS_ON_IPV6
+        )
         for server in ROOT_CUT.servers[:ROOTS_TO_TRY]:
             reply = self.wire.ask(server.addresses[0], ROOT, SOA, server.name)
             if reply.message and is_answer(reply.message, ROOT, ROOT, SOA):
@@ -229,8 +258,20 @@ class Resolver:
         return "no root server of the DNS can be reached from here. Port 53 may be closed"
 
     def check_own(self) -> None:
-        """Finds out whether the own resolver says of every name that it exists."""
-        self.own_makes_up_names = self._own_knows(beside(dns.name.from_text("com."))) is True
+        """Finds out which own resolvers say of every name that it exists."""
+        nobody = beside(dns.name.from_text("com."))
+        self.liars = frozenset(
+            address
+            for address, message in self.own_answers(nobody, A)
+            if message and message.rcode() == dns.rcode.NOERROR
+        )
+
+    def own_answers(self, name: Name, kind: RdataType) -> list[tuple[str, Message | None]]:
+        """What every own resolver says, because each can know another part of the network."""
+        for address in self.own:
+            if (address, name, kind) not in self._said:
+                self._said[address, name, kind] = self.wire.ask_own(address, name, kind).message
+        return [(address, self._said[address, name, kind]) for address in self.own]
 
     def look(self, name: Name, kind: RdataType) -> Sight:
         """Follows a name to where it ends."""
@@ -239,34 +280,16 @@ class Resolver:
         while True:
             sight = self._see(current, kind)
             if sight.state is not State.FOUND or sight.data[0].rdtype == kind:
-                return self._from_inside(replace(sight, aliases=tuple(aliases)))
+                return replace(sight, aliases=tuple(aliases))
             aliases.append(current)
             current = target(sight.data[0])
             if current in aliases or len(aliases) > MOST_ALIASES:
                 why = f"{bare(name)} is an alias that leads around in a circle"
                 return Sight(State.UNKNOWN, current, why, aliases=tuple(aliases))
 
-    def _from_inside(self, sight: Sight) -> Sight:
-        """Doubts a name that is gone when the own network can see any step of the way to it."""
-        if sight.state is not State.GONE:
-            return sight
-        if not self.own or self.own_makes_up_names:
-            why = "makes up names" if self.own else "is not known"
-            hint = f"your own resolver {why}, so name a good one with --resolver"
-            return replace(sight, state=State.UNKNOWN, why=f"{sight.why}. But {hint}")
-        for name in (*sight.aliases, sight.name):
-            knows = self._own_knows(name)
-            if knows is not False:
-                why = (
-                    f"{bare(name)} leads to nothing on the internet, but your own "
-                    f"resolver {'knows it' if knows else 'gives no answer about it'}, "
-                    "so it may exist inside this network"
-                )
-                return replace(sight, state=State.UNKNOWN, why=why, is_hidden=True)
-        return sight
-
     def addresses(self, name: Name, depth: int = 0) -> tuple[str, ...]:
-        """The addresses of a name server, without proof when there are none."""
+        """All addresses of a name server, without proof when there are none."""
+        every: list[str] = []
         for kind in (A, AAAA):
             current = name
             for _ in range(MOST_ALIASES):
@@ -274,12 +297,13 @@ class Resolver:
                 if message is None:
                     break
                 if found := find(message, current, kind):
-                    return tuple(record.to_text() for record in found)
+                    every += [record.to_text() for record in found]
+                    break
                 alias = find(message, current, CNAME)
                 if not alias:
                     break
                 current = target(alias[0])
-        return ()
+        return tuple(every)
 
     def exists_for_every_name(self, name: Name) -> bool:
         """Whether any other name beside this one exists too, because of a wildcard."""
@@ -296,13 +320,6 @@ class Resolver:
         """Whether some server of the zone answers for it."""
         message = self._walk(zone, SOA, 0).message
         return message is not None and bool(find(message, zone, SOA))
-
-    def own_finds_zone(self, zone: Name) -> bool:
-        """Whether the resolver of the user knows a zone that the internet may not know."""
-        return any(
-            message is not None and bool(find(message, zone, SOA))
-            for message in (self.wire.ask_own(one, zone, SOA).message for one in self.own)
-        )
 
     def _see(self, name: Name, kind: RdataType) -> Sight:
         known = self._sights.get((name, kind))
@@ -387,41 +404,48 @@ class Resolver:
 
         if len(cut.servers) > MOST_NAMED:
             return unknown(f"{called(zone)} has too many name servers to ask them all")
-        silent = 0
+        hearings = []
         for server in cut.servers:
-            exists = self._exists_at(server, cut.zone, name, asked)
-            if exists:
+            addresses = server.addresses or self.addresses(server.name, 1)
+            heard = hear(
+                server.name,
+                addresses,
+                partial(self._denies, server=server.name, zone=cut.zone, name=name, asked=asked),
+            )
+            if Said.YES in heard.said.values():
                 return unknown(
                     f"the name servers of {called(zone)} do not agree about {bare(name)}"
                 )
-            silent += exists is None
-        count = len(cut.servers)
-        if silent:
+            hearings.append(heard)
+        count = len(hearings)
+        sure = sum(one.all_say(Said.NO) for one in hearings)
+        if sure < count:
             return unknown(
-                f"{bare(name)} does not exist according to {count - silent} of the "
+                f"{bare(name)} does not exist according to {sure} of the "
                 f"{count} name servers of {called(zone)}, and the others were not heard"
             )
         speakers = {1: "its only name server says", 2: "both name servers say"}
         gone = bare(self._highest(cut, zone, name))
         why = f"{gone} does not exist, {speakers.get(count, f'all {count} name servers say')} so"
-        return Sight(State.GONE, name, why, zone, asked=tuple(asked))
+        return Sight(State.GONE, name, why, zone, asked=tuple(asked), hearings=tuple(hearings))
 
-    def _exists_at(self, server: Server, zone: Name, name: Name, asked: list[Asked]) -> bool | None:
-        """What one server says, or nothing when none of its addresses gives a whole answer.
+    def _denies(
+        self, address: str, server: Name, zone: Name, name: Name, asked: list[Asked]
+    ) -> Said:
+        """What one address says.
 
         Some servers deny a name for one type and have it for another, so all that matter are asked.
         """
-        for address in (server.addresses or self.addresses(server.name, 1))[:MOST_SERVERS]:
-            for kind in (A, AAAA, TXT):
-                reply = self.wire.ask(address, name, kind, server.name)
-                asked.append(reply.asked)
-                if reply.message is None or not is_answer(reply.message, zone, name, kind):
-                    break
-                if not is_denied(reply.message, name):
-                    return True
-            else:
-                return False
-        return None
+        for kind in (A, AAAA, TXT):
+            reply = self.wire.ask(address, name, kind, server)
+            if reply.asked.answer == NO_IPV6:
+                return Said.NO_IPV6
+            asked.append(reply.asked)
+            if reply.message is None or not is_answer(reply.message, zone, name, kind):
+                return Said.UNCLEAR
+            if not is_denied(reply.message, name):
+                return Said.YES
+        return Said.NO
 
     def _highest(self, cut: Cut, zone: Name, name: Name) -> Name:
         """The first name below the zone that does not exist, which says more than the last."""
@@ -433,20 +457,19 @@ class Resolver:
                 return above
         return name
 
-    def _own_knows(self, name: Name) -> bool | None:
-        """What the resolver of the user says about a name, or nothing when it gives no answer."""
-        for address in self.own:
-            message = self.wire.ask_own(address, name, A).message
-            if message and message.rcode() == dns.rcode.NXDOMAIN:
-                return False
-            if message and message.rcode() == dns.rcode.NOERROR:
-                return True
-        return None
-
 
 def is_private(name: Name) -> bool:
     """Whether a name has an end that the internet does not have, so nobody there has to see it."""
     return len(name.labels) > 1 and name.labels[-2].lower() in PRIVATE_ENDS
+
+
+def hear(server: Name, addresses: tuple[str, ...], ask: Callable[[str], Said]) -> Hearing:
+    """Asks every address of a server, up to a number. The rest is told as not asked."""
+    said = {
+        address: ask(address) if place < MOST_ADDRESSES else Said.NOT_ASKED
+        for place, address in enumerate(addresses)
+    }
+    return Hearing(server, addresses, said)
 
 
 def called(zone: Name) -> str:

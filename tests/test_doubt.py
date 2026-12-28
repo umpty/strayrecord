@@ -28,8 +28,6 @@ from strayrecord.cli import main
 from strayrecord.command import Outside
 from strayrecord.model import Judgement, Verdict
 from strayrecord.page import LARGEST, Pages
-from strayrecord.resolve import Resolver as Names
-from strayrecord.resolve import State
 from strayrecord.run import agreed
 from strayrecord.wire import Wire
 
@@ -62,7 +60,7 @@ class TestTheList:
         assert is_doubted(shop.verdict("a CNAME nowhere", "--mine", "*.winkel.nl"))
 
     @pytest.mark.parametrize("entry", ["a.winkel.nl", "*.a.winkel.nl", "db.a.winkel.nl"])
-    @pytest.mark.parametrize("server", ["ns-1.awsdns-01.com.", "ns.lapsed.org."])
+    @pytest.mark.parametrize("server", ["ns-8.awsdns-01.com.", "ns.lapsed.org."])
     def test_a_delegation_that_only_works_in_the_office(
         self, shop: Shop, entry: str, server: str
     ) -> None:
@@ -103,22 +101,14 @@ class TestBalancers:
     def test_without_a_name_to_ask_it_needs_a_look(self, shop: Shop) -> None:
         found = shop.verdict("a NS lb.supplier.nl.")
         assert is_doubted(found)
-        assert "may still know names below it" in found["why"]
-
-    def test_with_every_name_refused_it_is_stray(self, shop: Shop) -> None:
-        found = shop.verdicts("a NS lb.supplier.nl.\nshop CNAME other.a\n")
-        assert found["a NS"]["verdict"] == "stray"
-
-    def test_with_many_names_not_every_one_is_asked(self, shop: Shop) -> None:
-        records = "a NS lb.supplier.nl.\n" + "".join(f"s{one} CNAME n{one}.a\n" for one in range(9))
-        assert "Not every name" in shop.verdicts(records)["a NS"]["why"]
+        assert "still answer for names in it" in found["why"]
 
     def test_a_host_of_whole_zones_needs_no_name(self, shop: Shop) -> None:
-        assert shop.verdict("a NS ns-1.awsdns-01.com.")["verdict"] == "stray"
+        assert shop.verdict("a NS ns-8.awsdns-01.com.")["verdict"] == "stray"
 
     def test_another_server_that_is_silent(self, shop: Shop) -> None:
         shop.internet.servers["205.251.196.2"] = is_silent
-        records = "a NS ns-1.awsdns-01.com.\na NS ns-1.supplier.nl.\n"
+        records = "a NS ns-8.awsdns-01.com.\na NS ns-1.supplier.nl.\n"
         findings = json.loads(shop.check(records, "--json"))["findings"]
         found = [one for one in findings if one["name"] == "a"]
         assert len(found) == 2
@@ -136,7 +126,7 @@ def test_a_server_that_has_the_zone_and_forgets_to_say_so(shop: Shop) -> None:
         if name_of(query) == "a.winkel.nl." and kind_of(query) == "SOA"
         else answer_from(shop.internet.zones[CLOUD[0]], query)
     )
-    assert is_doubted(shop.verdict("a NS ns-1.awsdns-01.com."))
+    assert is_doubted(shop.verdict("a NS ns-8.awsdns-01.com."))
 
 
 class TestEveryServer:
@@ -173,7 +163,7 @@ def test_the_network_knows_the_first_name_of_a_chain(shop: Shop) -> None:
     shop.internet.servers[OWN] = Resolver(knows={"app.supplier.nl."})
     found = shop.verdict("a CNAME app.supplier.nl.")
     assert is_doubted(found)
-    assert "app.supplier.nl leads to nothing on the internet" in found["why"]
+    assert "resolver knows app.supplier.nl" in found["why"]
 
 
 def test_a_key_that_is_only_there_as_text(shop: Shop) -> None:
@@ -234,12 +224,13 @@ def test_an_end_that_the_internet_does_not_have(shop: Shop) -> None:
     assert "used inside networks" in found["why"]
 
 
-def test_without_an_own_resolver_no_name_is_gone(shop: Shop) -> None:
-    with shop.internet as internet:
-        resolver = Names(Wire(internet.route, 0.0, 0.3))
-        sight = resolver.look(dns.name.from_text("www.lapsed.org."), dns.rdatatype.A)
-    assert sight.state is State.UNKNOWN
-    assert "--resolver" in sight.why
+def test_without_an_own_resolver_nothing_is_stray(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("strayrecord.command.resolvers", lambda _: [])
+    found = shop.verdict("a CNAME www.lapsed.org.")
+    assert is_doubted(found)
+    assert "--resolver" in found["why"]
 
 
 def test_a_private_name_in_the_list(shop: Shop) -> None:
@@ -532,11 +523,13 @@ def test_a_closed_pipe_keeps_the_exit_code(shop: Shop) -> None:
     file.write_text(f"$ORIGIN winkel.nl.\n@ SOA n h 1 2 3 4 5\n{lines}", encoding="utf-8")
     code = (
         "import sys; from strayrecord.cli import main; from strayrecord.command import Outside\n"
-        "def route(*_): raise OSError(65, 'no way')\n"
-        "sys.exit(main(sys.argv[1:], Outside(route=route)))"
+        "from tests.internet import usual\n"
+        "with usual() as internet: code = main(sys.argv[1:], Outside(route=internet.route))\n"
+        "sys.exit(code)"
     )
     given = [sys.executable, "-c", code, "check", str(file), *ALL_MINE, "--resolver", OWN]
-    process = subprocess.Popen(given, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    root = Path(__file__).parents[1]
+    process = subprocess.Popen(given, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert process.stdout
     assert process.stderr
     process.stdout.read(10)
