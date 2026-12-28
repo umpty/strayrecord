@@ -10,8 +10,9 @@ import dns.rdata
 import dns.rdatatype
 from dns.name import Name
 from dns.rdata import Rdata
+from dns.rdtypes.txtbase import TXTBase
 
-from strayrecord.show import shown
+from strayrecord.show import sender_names, shown, text_of
 
 ALIAS = "ALIAS"
 MADE_BY_SIGNING = {"RRSIG", "NSEC", "NSEC3", "NSEC3PARAM", "DNSKEY", "CDS", "CDNSKEY", "TYPE65534"}
@@ -71,6 +72,7 @@ class Judgement:
     part: str | None = None
     claim: str | None = None
     asked: tuple[Asked, ...] = ()
+    seems_gone: bool = False
 
     @property
     def is_stray(self) -> bool:
@@ -91,9 +93,19 @@ def look_again(
     asked: tuple[Asked, ...] = (),
     part: str | None = None,
     claim: str | None = None,
+    *,
+    seems_gone: bool = False,
 ) -> Judgement:
     """It was not checked, or what was seen can mean two things."""
-    return Judgement(Verdict.NOT_CERTAIN, why, settled=False, part=part, asked=asked, claim=claim)
+    return Judgement(
+        Verdict.NOT_CERTAIN,
+        why,
+        settled=False,
+        part=part,
+        asked=asked,
+        claim=claim,
+        seems_gone=seems_gone,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,13 +142,13 @@ class Zone:
 
     def used_below(self, top: Name) -> list[Name]:
         """The names at or below this one that records of the zone lead to."""
-        found = []
-        for record in self.records:
-            data = record.data
-            name = data if isinstance(data, Name) else getattr(data, "target", None)
-            name = name or getattr(data, "exchange", None)
-            if record.kind != "NS" and isinstance(name, Name) and name.is_subdomain(top):
-                found.append(name.canonicalize())
+        found = [
+            name.canonicalize()
+            for record in self.records
+            if record.kind != "NS"
+            for name in names_in(record.data)
+            if name.is_subdomain(top)
+        ]
         return list(dict.fromkeys(found))
 
     def find(self, name: Name) -> list[Record] | None:
@@ -168,6 +180,19 @@ class Finding:
         if self.record.owner.is_subdomain(self.zone.name):
             return self.record.owner.relativize(self.zone.name).to_text()
         return self.record.owner.to_text()
+
+
+def names_in(data: Rdata | Name) -> list[Name]:
+    """The names that a record leads to, also those of senders of mail in a text."""
+    if isinstance(data, Name):
+        return [data]
+    if isinstance(data, TXTBase):
+        return sender_names(text_of(data))
+    return [
+        name
+        for name in (getattr(data, "target", None), getattr(data, "exchange", None))
+        if isinstance(name, Name)
+    ]
 
 
 def bare(name: Name) -> str:

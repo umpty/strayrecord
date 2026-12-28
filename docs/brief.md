@@ -70,7 +70,7 @@ Python: many small checks, and dnspython reads zone files and messages of every 
 | 1000 names at one service with two name servers, of which 100 are gone | under 90 s | `make bench` |
 | Resident memory of that | under 150 MB | `make bench` |
 
-Measured on a worker of GitHub on 2026-12-28: 90 ms, 74 s and 37 MB. The second one is a matter of manners: one server gets at most 20 questions a second.
+Measured on a worker of GitHub on 2026-12-28: 59 ms, 75 s and 39 MB. The second one is a matter of manners: one server gets at most 20 questions a second.
 
 ## Entry points
 
@@ -90,9 +90,10 @@ Out of scope: somebody on the path who forges the answers of all name servers of
 ## Choices
 
 - **The way starts at the root.** A resolver can lie, filter and remember old answers. So names are looked up from the root, and the own resolver is only asked for a reason to doubt.
-- **One place says "stray".** `judge/proof.py` holds all doubts, and every check gives its proof there. What one check knows to doubt, no other can forget.
-- **Every server has to agree.** One silent server of a zone is enough for "needs a look". That leaves more to look at, and never calls a record stray on half an answer.
-- **A refused zone is not always a lost zone.** Balancers answer for single names. Only hosts of whole zones are believed without asking those names, by a short list of name patterns in `judge/server.py`.
+- **One place says "stray".** `judge/proof.py` takes a proof of which no part can be left out: every name on the way from the record itself, what every address of every server said, and the doubts of the check. It asks every own resolver about every name by itself. A proof that skips a server or an address is an error and no verdict.
+- **Every address of every server has to agree.** One silent address of a zone is enough for "needs a look". That leaves more to look at, and never calls a record stray on half an answer.
+- **A refused zone is not always a lost zone.** Balancers answer for single names, so names below a delegation can only prove that it is in use. Only hosts of whole zones are believed when they refuse. Azure, Cloudflare and DigitalOcean document the names of their servers, and [Google](https://docs.cloud.google.com/dns/docs/migrating) its shards A to E. AWS documents the four servers for [private zones](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/hosted-zones-private.html), which are left out here. The way it counts the others is seen in names in use and not documented: 512 for each end and eight in a domain. A server that does not fit needs a look.
+- **An own resolver is compared, not only asked.** Everybody can see most names, so knowing one says nothing. Seeing something else there does.
 - **"In use" needs the list.** A name that exists can belong to somebody else by now, so existing is not enough.
 - **An address needs a list that is called complete.** One forgotten server would otherwise be called stray. This is a word more to type than in the first plan.
 - **A domain is not called "not registered".** A domain on hold does not exist in the DNS either.

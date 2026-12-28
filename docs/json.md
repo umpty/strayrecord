@@ -21,12 +21,13 @@
 | `zone`, `name`, `type`, `to` | The record. `name` is relative to the zone, and `@` is the zone itself. `type` is `ALIAS` for an alias of Route 53. `to` names a text and does not show it |
 | `verdict` | `stray`, `in use` or `not certain` |
 | `settled` | `false` when it was not checked or needs a look. Then the exit code is not 0 |
+| `seems_gone` | `true` when it looks as if there is nothing left, also where a doubt keeps it from being stray |
 | `why` | The proof or the reason, for people |
 | `part` | The only part of a text that is stray, such as `include:mail.lapsed.org`, or `null` |
 | `claim` | What is known about others who take such a name, or `null`. It is never tried |
 | `accepted` | The reason from `--accept`, or `null` |
 | `asked` | The questions behind the verdict, each with `time`, `server`, `question` and `answer`. The list is empty when nothing was asked |
 
-An entry of `--accept` counts when `zone`, `name`, `type`, `to`, `verdict`, `settled`, `part` and `claim` are the same as here. In the entry `settled` is `true` when it is left out, and `part` and `claim` are left out when they are `null` here.
+An entry of `--accept` counts when `zone`, `name`, `type`, `to`, `verdict`, `settled`, `seems_gone`, `part` and `claim` are the same as here. In the entry `settled` is `true` when it is left out, `seems_gone` is `true` for a stray record and otherwise `false`, and `part` and `claim` are left out when they are `null` here.
 
 A program that stops on what is stray looks at `summary.open_strays`, or at the exit code.

@@ -9,7 +9,7 @@ from datetime import date
 from strayrecord.clean import clean
 from strayrecord.model import Finding, Verdict
 
-OPTIONAL = {"settled", "part", "claim"}
+OPTIONAL = {"settled", "seems_gone", "part", "claim"}
 FIELDS = {"zone", "name", "type", "to", "verdict", "reason", "until"}
 
 
@@ -29,6 +29,7 @@ class Accepted:
     reason: str
     until: date
     settled: bool
+    seems_gone: bool
     part: str | None
     claim: str | None
 
@@ -46,12 +47,14 @@ class Accepted:
         now = {
             "verdict": judgement.verdict.value,
             "settled": judgement.settled,
+            "seems_gone": judgement.seems_gone,
             "part": judgement.part,
             "claim": judgement.claim,
         }
         then = {
             "verdict": self.verdict.value,
             "settled": self.settled,
+            "seems_gone": self.seems_gone,
             "part": self.part,
             "claim": self.claim,
         }
@@ -81,12 +84,13 @@ def entry(number: int, given: object) -> Accepted:
         )
     until = given.pop("until")
     settled = given.pop("settled", True)
-    if type(settled) is not bool:
-        raise AcceptError(f"{where}: settled is true or false")
+    seems_gone = given.pop("seems_gone", given["verdict"] == Verdict.STRAY)
+    if type(settled) is not bool or type(seems_gone) is not bool:
+        raise AcceptError(f"{where}: settled and seems_gone are true or false")
     if type(until) is not date:
         raise AcceptError(f"{where}: until is not a day such as 2027-06-30")
     if not all(isinstance(value, str) and value.strip() for value in given.values()):
-        raise AcceptError(f"{where}: everything but until and settled is a text that is not empty")
+        raise AcceptError(f"{where}: everything else is a text that is not empty")
     if given["verdict"] not in {Verdict.STRAY, Verdict.NOT_CERTAIN}:
         raise AcceptError(f"{where}: verdict is 'stray' or 'not certain'")
     return Accepted(
@@ -98,6 +102,7 @@ def entry(number: int, given: object) -> Accepted:
         given["reason"],
         until,
         settled,
+        seems_gone,
         given.get("part"),
         given.get("claim"),
     )

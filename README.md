@@ -26,8 +26,8 @@ strayrecord check winkel.nl.zone --mine-file servers.txt --mine-is-complete
 
 ```
 Stray
-  lame  NS  ns-1.awsdns-01.com
-      ns-1.awsdns-01.com does not know the zone lame.winkel.nl, it says: REFUSED. No name server of the zone does
+  lame  NS  ns-8.awsdns-01.com
+      ns-8.awsdns-01.com does not know the zone lame.winkel.nl, it says: REFUSED. No name server of the zone does
   shop  CNAME  gone.azurewebsites.net
       gone.azurewebsites.net does not exist, both name servers say so
       others may be able to take this name at Microsoft Azure, by a list of 2026-12-25
@@ -68,6 +68,8 @@ shop-now.azurewebsites.net
 *.int.winkel.nl              # only exist in the office
 ```
 
+A listed name of a domain that does not exist any more still needs a look: anybody may be able to register it.
+
 An address that is not in the list is only called stray with `--mine-is-complete`. With that you say that the list has every address that is yours or that a supplier gave you. `strayrecord ranges` gets the lists that providers publish, from AWS, Google Cloud, Oracle Cloud, DigitalOcean, Linode, Vultr, Cloudflare, Fastly and GitHub Pages. They tell a rented address from one of a CDN, which has many customers. Azure is not among them.
 
 ### More
@@ -85,7 +87,7 @@ strayrecord check winkel.nl.zone --accept accepted.toml
 - `--output` makes a file that only you can read. The report shows which names others may be able to take, so keep it to yourself.
 - [docs/json.md](docs/json.md) describes the JSON document.
 
-Accept what you have looked at. Such a finding is still shown, and no longer counts. It comes back when the record or anything that is said about it changes, and after the day in `until`:
+Accept what you have looked at. Such a finding is still shown, and no longer counts. It comes back when the record, the verdict or one of the fields below changes, and after the day in `until`. Other words for the same reason do not bring it back:
 
 ```toml
 [[accept]]
@@ -99,7 +101,7 @@ reason = "Moves in spring"
 until = 2027-06-30
 ```
 
-`settled = false` belongs to what needs a look. A finding with a `part` or a `claim` in the JSON document needs the same `part` and `claim` here.
+`settled = false` belongs to what needs a look. A finding with `seems_gone`, a `part` or a `claim` in the JSON document needs the same here.
 
 | Exit code | |
 |---|---|
@@ -112,16 +114,16 @@ until = 2027-06-30
 
 A record is only stray when nothing is left to doubt, and again ten seconds later:
 
-- **A name does not exist.** Every name server of its zone, found from the root of the DNS, says so for addresses and for texts. A resolver in between is never believed.
-- **A name server does not have the zone.** It refuses on every address, and it also refuses the names below the zone that your records use. When there are no such names it needs a look, because some balancers refuse the zone and still answer for a name in it. The name servers of AWS, Azure, Google, Cloudflare and DigitalOcean only have whole zones, so for those the refusal is enough.
+- **A name does not exist.** Every name server of its zone, found from the root of the DNS, says so on every address, for addresses and for texts. Where this machine has no IPv6, the IPv4 addresses speak for a server. A resolver in between is never believed.
+- **A name server does not have the zone.** It refuses on every address, and it is a server of AWS, Azure, Google Cloud, Cloudflare or DigitalOcean by its name, because those only have whole zones. Any other server that refuses needs a look: some balancers refuse the zone and still answer for a name in it. A provider that is still setting up a new zone can refuse it too, so wait until that is done.
 - **A service does not have the name.** It shows its own page for unknown names.
 - **An address is not yours.** It is not in a list that you called complete, and the lists of all providers are there.
 
 These always leave a doubt, and then the record needs a look or is not certain:
 
 - One server of the zone is silent, fails, cannot be found, or says something else.
-- The name is in your list, or your list has names below it.
-- Your own resolver knows any name on the way, gives no answer, or makes up names.
+- A name on the way is in your list, from the name of the record itself to the end, or your list has names below a delegation. So `*.winkel.nl` in the list leaves a doubt about every record of that zone.
+- One of your own resolvers sees something else at any of those names than the internet does, gives no answer, or makes up names. That it fails on a delegation without a working server is normal, and the reason says it.
 - The name looks like one from inside a network, or like a proof of ownership. Those often lead to a name that never existed.
 - The service is known for names that disappear while something is switched off.
 

@@ -1,7 +1,7 @@
 """Judges all records of the zones, and looks a second time before it calls one stray."""
 
 import threading
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 
@@ -40,20 +40,22 @@ class Check:
         wire.stopped = self.stopped
         return Resolver(wire, self.own)
 
-    def worlds(self, zones: Iterable[Zone]) -> dict[int, World]:
+    def worlds(self, zones: Sequence[Zone]) -> dict[int, World]:
         """One world for each zone. All of them share what the resolver saw in this round."""
         self.progress("looking for the root servers")
         resolver = self.resolver()
         obstacle = resolver.obstacle()
         if not obstacle:
             resolver.check_own()
-            if resolver.own_makes_up_names:
+            if resolver.liars:
                 self.notes.append(
-                    "your own resolver says of every name that it exists, "
+                    f"{', '.join(sorted(resolver.liars))} says of every name that it exists, "
                     "so nothing is called stray by its name. Name a good one with --resolver"
                 )
         return {
-            id(zone): World(zone, self.mine, self.ranges, resolver, self.pages, obstacle)
+            id(zone): World(
+                zone, self.mine, self.ranges, resolver, self.pages, obstacle, tuple(zones)
+            )
             for zone in zones
         }
 
@@ -99,6 +101,7 @@ def agreed(first: Judgement, second: Judgement) -> Judgement:
         return look_again(
             f"the first time it seemed to be gone ({first.why}), the second time not: {second.why}",
             asked,
+            seems_gone=True,
         )
     if (first.part, first.claim) != (second.part, second.claim):
         return look_again(f"two looks saw different things: {first.why}, and {second.why}", asked)

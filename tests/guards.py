@@ -11,6 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parents[1]
 PATIENCE = 600
+MEMORY_IN_KB = 14 * 1024 * 1024
 GUARDS = [
     ("resolve.py", "    if not message.flags & dns.flags.AA:\n        return False\n", ""),
     (
@@ -19,7 +20,6 @@ GUARDS = [
         "message.rcode() == dns.rcode.NXDOMAIN",
     ),
     ("resolve.py", "    return denial(message, zone, name) is not None\n", "    return True\n"),
-    ("resolve.py", "if knows is not False:", "if knows:"),
     ("resolve.py", "    if not server.is_subdomain(zone):\n        return ()\n", ""),
     ("resolve.py", "if self.wire.ask_own(NOBODY, ROOT, SOA).message:", "if False:"),
     ("wire.py", "        if not is_public(address):", "        if False:"),
@@ -33,7 +33,6 @@ GUARDS = [
     ),
     ("judge/name.py", "sight.zone == dns.name.root,", "False,"),
     ("judge/name.py", "service and service.off,", "False,"),
-    ("judge/name.py", "    if is_top(sight.zone):", "    if True:"),
     ("judge/name.py", "    if not world.is_served(world.zone.name):", "    if False:"),
     ("judge/address.py", "    if holder and holder.use is Use.SHARED:", "    if False:"),
     ("judge/address.py", "    if holder and holder.use is Use.ITS_OWN:", "    if False:"),
@@ -52,32 +51,14 @@ GUARDS = [
     ("zonefile.py", "    if len(tops) > 1:", "    if False:"),
     ("show.py", ".split(b';')[0]", ""),
     ("clean.py", "unicodedata.category(sign) in HIDDEN", "False"),
-    ("judge/proof.py", "        if world.mine.covers(name):", "        if False:"),
-    ("judge/proof.py", "        if looks_internal(name):", "        if False:"),
     ("judge/proof.py", "        elif not world.mine.is_complete:", "        elif False:"),
     ("judge/proof.py", "        if world.ranges is None:", "        if False:"),
     ("judge/proof.py", "        elif world.ranges.missing:", "        elif False:"),
     ("judge/proof.py", "    yield from proof.doubts\n", ""),
-    ("resolve.py", "            silent += exists is None", "            silent += 0"),
-    ("resolve.py", "            for kind in (A, AAAA, TXT):", "            for kind in (A, AAAA):"),
-    ("resolve.py", "for name in (*sight.aliases, sight.name):", "for name in (sight.name,):"),
-    ("resolve.py", "        if not self.own or self.own_makes_up_names:", "        if False:"),
     ("resolve.py", "        if is_private(name):", "        if False:"),
     ("judge/name.py", "first == CHALLENGE", "False"),
     ("judge/name.py", '(first.startswith(b"_") and not works)', "False"),
     ("judge/name.py", "or TOKEN.match(sight.name.labels[0])", ""),
-    (
-        "judge/server.py",
-        "        return Says.UNCLEAR if message.answer else Says.NO",
-        "        return Says.NO",
-    ),
-    ("judge/server.py", "    if Says.YES in below.said:", "    if False:"),
-    ("judge/server.py", "is_your_own(world, server, addresses),\n        f", "False,\n        f"),
-    ("judge/server.py", ": others,", ": None,"),
-    ("judge/server.py", ": world.resolver.own_finds_zone(zone),", ": False,"),
-    ("judge/server.py", "not knows_zones and not below.all_say(Says.NO)", "False"),
-    ("judge/server.py", "not knows_zones and len(used) > MOST_NAMES", "False"),
-    ("judge/server.py", "return () if zone == world.zone.name else (zone,)", "return ()"),
     ("judge/page.py", " and page.status >= HTTPStatus.BAD_REQUEST", ""),
     ("page.py", "            while len(raw) < LARGEST:", "            while True:"),
     ("page.py", "if left <= 0 or self.stopped.is_set():", "if self.stopped.is_set():"),
@@ -100,18 +81,121 @@ GUARDS = [
         "if not one.judgement.settled and one.accepted is None",
         "if not one.judgement.settled",
     ),
+    (
+        "judge/proof.py",
+        "    if world.obstacle and not isinstance(proof.evidence, NotListed):",
+        "    if False:",
+    ),
+    ("judge/proof.py", "    yield from doubts_of_the_list(world, proof.way)\n", ""),
+    ("judge/proof.py", "    yield from proof.evidence.doubts(world, proof.way)\n", ""),
+    ("judge/proof.py", "    yield from doubts_of_the_network(world, words)\n", ""),
+    ("judge/proof.py", "    if not world.resolver.own:", "    if False:"),
+    ("judge/proof.py", " and looks_internal(below(world, name)):", " and False:"),
+    ("judge/proof.py", "        if set(one.said) != set(one.addresses):", "        if False:"),
+    ("judge/proof.py", "    if not hearings:", "    if False:"),
+    (
+        "judge/proof.py",
+        "        if named != {self.server.server, *(one.server for one in self.others)}:",
+        "        if False:",
+    ),
+    (
+        "judge/proof.py",
+        (
+            "        if server.is_subdomain(world.zone.name) or any(\n"
+            "            world.mine.has_address(one) for one in self.server.addresses\n        ):"
+        ),
+        "        if False:",
+    ),
+    ("judge/proof.py", "        if not hosts_whole_zones(bare(server)):", "        if False:"),
+    (
+        "judge/proof.py",
+        "            if not one.is_gone and not (one.all_say(Said.NO) or one.all_say(Said.YES)):",
+        "            if False:",
+    ),
+    ("judge/proof.py", "        number > 0\n        and ", "        "),
+    ("judge/proof.py", "        and AWS_ENDS[end] == found[3]\n", ""),
+    ("judge/proof.py", "        and number // AWS_IN_A_DOMAIN == int(found[2])\n", ""),
+    ("judge/proof.py", 'CLOUDFLARE = r"[a-z]+', 'CLOUDFLARE = r"[a-z0-9.]+'),
+    (
+        "judge/proof.py",
+        "return Own.THE_SAME if same else Own.SOMETHING_ELSE",
+        "return Own.THE_SAME",
+    ),
+    (
+        "judge/proof.py",
+        "    if message is None:\n        return Own.NO_ANSWER",
+        "    if message is None:\n        return Own.NOTHING",
+    ),
+    ("judge/proof.py", " and step.seen is Seen.DELEGATION:", ":"),
+    (
+        "judge/proof.py",
+        (
+            "    if message.rcode() not in {dns.rcode.NOERROR, dns.rcode.NXDOMAIN}:\n"
+            "        return Own.NO_ANSWER\n"
+        ),
+        "",
+    ),
+    ("judge/proof.py", " and resolver in world.resolver.liars:", " and False:"),
+    ("judge/proof.py", "return not message.answer or bool(wanted & set(data))", "return True"),
+    ("judge/proof.py", "return not data or world.is_served(step.name)", "return True"),
+    ("judge/proof.py", "                is_public(one.to_text())", "                True"),
+    (
+        "judge/way.py",
+        "        if not self.steps or self.steps[0].name != self.record.owner:",
+        "        if False:",
+    ),
+    ("judge/name.py", "(sight.aliases or service or can_be_bought)", "(sight.aliases or service)"),
+    ("judge/world.py", "        and name.labels[0].lower() in SECOND_LEVELS", "        and False"),
+    (
+        "judge/server.py",
+        "            if meaning(reply.message, name) is Said.YES:",
+        "            if False:",
+    ),
+    ("resolve.py", "        if len(cut.servers) > MOST_NAMED:", "        if False:"),
+    (
+        "resolve.py",
+        "        address: ask(address) if place < MOST_ADDRESSES else Said.NOT_ASKED",
+        "        address: ask(address) if place < MOST_ADDRESSES else Said.NO",
+    ),
+    (
+        "resolve.py",
+        "        for place, address in enumerate(addresses)\n",
+        "        for place, address in enumerate(addresses[:1])\n",
+    ),
+    ("resolve.py", "        if sure < count:", "        if not sure:"),
+    (
+        "resolve.py",
+        "            for address, message in self.own_answers(nobody, A)\n            if",
+        "            for address, message in self.own_answers(nobody, A)[:0]\n            if",
+    ),
+    (
+        "resolve.py",
+        "        for address in self.own:\n            if (address",
+        "        for address in self.own[:1]:\n            if (address",
+    ),
+    ("resolve.py", "        for kind in (A, AAAA, TXT):", "        for kind in (A, AAAA):"),
+    (
+        "judge/server.py",
+        "        return Said.UNCLEAR if message.answer else Said.NO",
+        "        return Said.NO",
+    ),
 ]
 
 
-def is_noticed(place: Path) -> bool:
-    command = ["uv", "run", "--quiet", "pytest", "-x", "-q", "--no-cov"]
+def is_noticed(place: Path, *, is_whole: bool = False) -> bool:
+    limited = f"ulimit -v {MEMORY_IN_KB} && exec uv run --quiet pytest -x -q --no-cov"
+    command = ["bash", "-c", limited]
     try:
         result = subprocess.run(
             command, cwd=place, check=False, capture_output=True, timeout=PATIENCE
         )
     except subprocess.TimeoutExpired:
         return True
-    return result.returncode != 0
+    noticed = result.returncode != 0
+    if noticed and is_whole:
+        sys.stdout.write(result.stdout.decode("utf-8", "replace")[-4000:])
+        sys.stdout.write(result.stderr.decode("utf-8", "replace")[-2000:])
+    return noticed
 
 
 def main() -> int:
@@ -119,7 +203,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
         place = Path(directory) / "copy"
         shutil.copytree(HERE, place, ignore=shutil.ignore_patterns(".venv", ".git", "build"))
-        if is_noticed(place):
+        if is_noticed(place, is_whole=True):
             sys.exit("the tests fail with every guard in its place")
         for name, guard, without in GUARDS:
             file = place / "src" / "strayrecord" / name

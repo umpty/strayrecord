@@ -5,10 +5,11 @@ import ipaddress
 from dns.rdata import Rdata
 
 from strayrecord.judge.page import judge_page
-from strayrecord.judge.proof import Proof, judged
+from strayrecord.judge.proof import NotListed, Proof, judged
+from strayrecord.judge.way import Way
 from strayrecord.judge.world import World
 from strayrecord.mine import Network
-from strayrecord.model import Judgement, Record, cannot_tell, in_use, look_again
+from strayrecord.model import Judgement, cannot_tell, in_use, look_again
 from strayrecord.ranges import Holder, Use
 from strayrecord.services import service_at
 from strayrecord.wire import is_public
@@ -21,16 +22,16 @@ EXAMPLES = tuple(
 )
 
 
-def judge_address(world: World, record: Record, data: Rdata) -> Judgement:
+def judge_address(world: World, way: Way, data: Rdata) -> Judgement:
     address: str = data.address  # type: ignore[attr-defined]  # the kind has it
     network = ipaddress.ip_network(address)
     service = service_at(address)
-    if service and not world.mine.has(network):
-        return judge_page(world, record.owner, service, (address,))
-    return judge_network(world, network)
+    if service and way.page_of and not world.mine.has(network):
+        return judge_page(world, way, service, (address,))
+    return judge_network(world, way, network)
 
 
-def judge_network(world: World, network: Network) -> Judgement:
+def judge_network(world: World, way: Way, network: Network) -> Judgement:
     """The verdict on one address, or on a network as a whole."""
     if world.mine.has(network):
         return in_use("in your list")
@@ -40,19 +41,27 @@ def judge_network(world: World, network: Network) -> Judgement:
         return look_again("an address that is not on the internet, and it is not in your list")
     if world.mine.touches(network):
         return look_again("only a part of it is in your list")
-    return judge_holder(world, world.ranges.holder(network) if world.ranges else None)
+    return judge_holder(world, way, world.ranges.holder(network) if world.ranges else None)
 
 
-def judge_holder(world: World, holder: Holder | None) -> Judgement:
+def judge_holder(world: World, way: Way, holder: Holder | None) -> Judgement:
     if holder and holder.use is Use.SHARED:
         return cannot_tell(f"{holder} answers there for many customers")
     if holder and holder.use is Use.ITS_OWN:
         return cannot_tell(f"{holder} runs a service of its own there")
-    return unlisted(world, f"{holder} rents it out" if holder else None)
+    return unlisted(world, way, f"{holder} rents it out" if holder else None)
 
 
-def unlisted(world: World, rented: str | None) -> Judgement:
+def unlisted(world: World, way: Way, rented: str | None) -> Judgement:
     why = f"not in your {'complete ' if world.mine.is_complete else ''}list"
     if not world.mine.networks:
         why = "nothing is known about it"
-    return judged(world, Proof(f"{why}, {rented}" if rented else why, needs_the_list=True))
+    proof = Proof(
+        why=f"{why}, {rented}" if rented else why,
+        way=way,
+        evidence=NotListed(),
+        asked=(),
+        claim=None,
+        doubts=(),
+    )
+    return judged(world, proof)

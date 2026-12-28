@@ -1,8 +1,10 @@
 """Shows what a record holds. Texts can have a secret or a person in them, and are only named."""
 
+import contextlib
 import re
 from typing import cast
 
+import dns.exception
 import dns.name
 import dns.rdatatype
 from dns.name import Name
@@ -55,6 +57,9 @@ PROOFS_OF_OWNERSHIP = {
     "zoom-domain-verification": "Zoom",
 }
 MARK = re.compile(r"\s*([a-z0-9_.-]+?)(?:\.[a-z0-9]+)?\s*[=:]", re.IGNORECASE)
+SENDER = re.compile(
+    r"\s[+?~-]?(?:include|a|mx|exists|redirect)[:=]([^\s/%]+)(?=[\s/]|$)", re.IGNORECASE
+)
 FORMS = {
     "v=spf1": "SPF",
     "v=dmarc1": "DMARC",
@@ -76,6 +81,16 @@ def form(text: str) -> str | None:
     if start in FORMS:
         return FORMS[start]
     return "DKIM key" if re.match(r"\s*(?:k=\w+;\s*)?p=[A-Za-z0-9+/=\s]*(?:;|$)", text) else None
+
+
+def sender_names(text: str) -> list[Name]:
+    """The names in a list of senders. What is not a name is left to the check of the list."""
+    names = []
+    if form(text) == "SPF":
+        for found in SENDER.finditer(text):
+            with contextlib.suppress(dns.exception.DNSException, UnicodeError):
+                names.append(dns.name.from_text(found[1]))
+    return names
 
 
 def proof_for(text: str) -> str | None:
