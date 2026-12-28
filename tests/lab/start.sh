@@ -6,7 +6,7 @@ python -m tests.lab.world write "$place"
 while read -r address; do
   ip address add "$address/32" dev lo
 done < "$place/addresses"
-for group in root tops cloud owner refuses fails; do
+for group in root tops cloud owner refuses balancer fails; do
   nsd -c "$place/$group.conf" 2> /dev/null
 done
 cat > "$place/unbound.conf" << 'END'
@@ -37,7 +37,7 @@ if [ $# -gt 0 ]; then
   exit
 fi
 
-check=(strayrecord check winkel.nl.zone --mine 52.29.0.0/16 --mine-is-complete --http)
+check=(strayrecord check winkel.nl.zone --mine 52.29.0.0/16 --mine '*.int.winkel.nl' --mine-is-complete --http)
 code=0
 "${check[@]}" --all || code=$?
 test "$code" = 1
@@ -56,5 +56,5 @@ test ! -s "$place/others"
 echo "requests other than GET /:"
 grep -v '"GET / HTTP/1.1"' "$place/web.log" | tee "$place/requests" || true
 test ! -s "$place/requests"
-test "$(grep -c GET "$place/web.log")" = 4
+test "$(grep -c GET "$place/web.log")" = 8
 echo "lab passed"

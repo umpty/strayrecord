@@ -27,7 +27,7 @@ from tests.internet import CLOUD, OWN, OWNER, TOPS, WEB, Resolver, answer_from, 
         ("a HTTPS 1 www.lapsed.org.", "lapsed.org does not exist"),
         ("a NS ns1.lapsed.org.", "lapsed.org does not exist"),
         ("a NS ns9", "not in the zone, and ns9.winkel.nl does not exist"),
-        ("a NS ns1.awsdns-01.com.", "does not know the zone a.winkel.nl"),
+        ("a NS ns-1.awsdns-01.com.", "does not know the zone a.winkel.nl"),
         ('a TXT "v=spf1 include:lapsed.org -all"', "only include:lapsed.org"),
         ('a TXT "v=spf1 " "redirect=_spf.lapsed.org"', "only redirect:_spf.lapsed.org"),
         ('a TXT "v=spf1 a:lapsed.org mx:lapsed.org -all"', "only mx:lapsed.org"),
@@ -50,7 +50,7 @@ def test_calls_a_record_stray_with_the_proof(shop: Shop, record: str, proof: str
 @pytest.mark.parametrize(
     ("record", "reason"),
     [
-        ("a CNAME db.corp.local.", "used inside networks"),
+        ("a CNAME db.corp.local.", "only exists inside networks"),
         ("a CNAME db.privatelink.azurewebsites.net.", "inside a network"),
         ("a CNAME gone.trafficmanager.net.", "switched off"),
         ("a CNAME _x.acm-validations.aws.", "decides when this name exists"),
@@ -211,7 +211,7 @@ class TestNothingButProof:
             reply = answer_from(shop.internet.zones[CLOUD[0]], query)
             if "gone" in query.question[0].name.to_text():
                 seen.append(query)
-                if len(seen) > 5:
+                if len(seen) > 7:
                     reply.set_rcode(dns.rcode.NOERROR)
             return reply
 
@@ -239,8 +239,8 @@ class TestNothingButProof:
 
 def test_a_resolver_that_makes_up_names_is_not_believed(shop: Shop) -> None:
     shop.internet.servers[OWN] = Resolver(invents=True)
-    text = shop.check("a CNAME gone.azurewebsites.net.\n", code=1)
-    assert "gone.azurewebsites.net does not exist" in text
+    text = shop.check("a CNAME gone.azurewebsites.net.\n", code=3)
+    assert "--resolver" in text
     assert "says of every name that it exists" in text
 
 
@@ -259,7 +259,7 @@ def test_a_network_that_is_partly_yours(shop: Shop) -> None:
 
 
 def test_a_name_in_the_list_that_is_not_on_the_internet(shop: Shop) -> None:
-    found = shop.verdict("a CNAME gone.azurewebsites.net.", "--mine", "gone.azurewebsites.net")
+    found = shop.verdict("a CNAME gone.supplier.nl.", "--mine", "gone.supplier.nl")
     assert (found["verdict"], found["settled"]) == ("not certain", True)
     chain = shop.verdict("a CNAME chained.trafficmanager.net.", "--mine", "*.trafficmanager.net")
     assert (chain["verdict"], chain["settled"]) == ("not certain", False)
@@ -286,7 +286,7 @@ def test_without_the_ranges_no_address_is_stray(shop: Shop) -> None:
 
 
 def test_your_own_server_may_only_answer_inside(shop: Shop) -> None:
-    record = "a NS ns1.awsdns-01.com."
+    record = "a NS ns-1.awsdns-01.com."
     assert "own server" in shop.verdict(record, "--mine", CLOUD[0])["why"]
 
 
@@ -333,15 +333,15 @@ def test_a_balancer_that_knows_no_zones_is_not_stray(shop: Shop) -> None:
 
 def test_a_server_that_only_has_the_zone_above_is_stray(shop: Shop) -> None:
     shop.internet.zone("winkel.nl.", CLOUD, "")
-    text = f"$ORIGIN winkel.nl.\n@ 60 SOA x h 1 2 3 4 5\n@ NS ns1.awsdns-01.com.\nother A {WEB}\n"
+    text = f"$ORIGIN winkel.nl.\n@ 60 SOA x h 1 2 3 4 5\n@ NS ns-1.awsdns-01.com.\nother A {WEB}\n"
     zone = dns.zone.from_text(text, origin="winkel.nl.", relativize=False)
     shop.internet.zones[CLOUD[0]][dns.name.from_text("winkel.nl.")] = zone
-    found = shop.verdict("a NS ns1.awsdns-01.com.")
+    found = shop.verdict("a NS ns-1.awsdns-01.com.")
     assert found["verdict"] == "stray"
     assert "NXDOMAIN" in found["why"]
 
 
-def test_a_server_that_only_passes_answers_on_is_stray(shop: Shop) -> None:
+def test_a_server_that_only_passes_answers_on(shop: Shop) -> None:
     def resolver(query: Message) -> Message:
         reply = answer_from(shop.internet.zones[OWNER[0]], query)
         reply.flags &= ~dns.flags.AA
@@ -350,7 +350,7 @@ def test_a_server_that_only_passes_answers_on_is_stray(shop: Shop) -> None:
     shop.internet.servers["205.251.196.1"] = resolver
     shop.internet.zone("awsdns-01.com.", CLOUD, "ns A 205.251.196.1\n")
     found = shop.verdict("a NS ns.awsdns-01.com.")
-    assert found["verdict"] == "stray"
+    assert (found["verdict"], found["settled"]) == ("not certain", False)
     assert "not as a server of the zone" in found["why"]
 
 
@@ -373,7 +373,7 @@ def test_a_zone_that_only_the_own_resolver_finds(shop: Shop) -> None:
         return reply
 
     shop.internet.servers[OWN] = inside
-    assert "own resolver does find" in shop.verdict("a NS ns1.awsdns-01.com.")["why"]
+    assert "own resolver does find" in shop.verdict("a NS ns-1.awsdns-01.com.")["why"]
 
 
 def test_a_network_that_answers_for_everybody_stops_every_question(shop: Shop) -> None:
@@ -465,14 +465,17 @@ def test_hostile_glue_leads_nowhere(shop: Shop) -> None:
 
 
 class TestPages:
-    MISSING = b"HTTP/1.1 404 Not Found\r\n\r\nThere isn't a GitHub Pages site here."
+    MISSING = (
+        b"HTTP/1.1 404 Not Found\r\n\r\n"
+        b"<p><strong>There isn't a GitHub Pages site here.</strong></p>"
+    )
 
     def test_a_service_that_does_not_know_the_name(self, shop: Shop) -> None:
         shop.internet.pages["a.winkel.nl"] = self.MISSING
         found = shop.verdict("a CNAME winkel.github.io.", "--http")
         assert found["verdict"] == "stray"
         assert "There isn't a GitHub Pages site here." in found["why"]
-        assert len(shop.internet.requests) == 1
+        assert len(shop.internet.requests) == 2
         assert shop.internet.requests[0].startswith(b"GET / HTTP/1.1\r\nHost: a.winkel.nl\r\n")
         assert b"User-Agent: strayrecord/" in shop.internet.requests[0]
 
@@ -496,7 +499,8 @@ class TestPages:
     def test_a_page_in_pieces(self, shop: Shop) -> None:
         raw = (
             b"HTTP/1.1 404 No\r\nTransfer-Encoding: chunked\r\n\r\n"
-            b"6\r\nNo suc\r\n5\r\nh app\r\n0\r\n\r\n"
+            b"1e\r\n<a href=//www.herokucdn.com/er\r\n"
+            b"1b\r\nror-pages/no-such-app.html>\r\n0\r\n\r\n"
         )
         shop.internet.pages["a.winkel.nl"] = raw
         assert shop.verdict("a CNAME x.herokuapp.com.", "--http")["verdict"] == "stray"

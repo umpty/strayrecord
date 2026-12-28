@@ -40,6 +40,15 @@ class Mine:
             network.version == own.version and network.overlaps(own) for own in self.networks
         )
 
+    def covers(self, name: Name) -> bool:
+        """Whether the list has this name, or something below it that would be lost with it."""
+        return self.has_name(name) or any(
+            one.is_subdomain(name) for one in (*self.names, *self.below)
+        )
+
+    def listed_below(self, name: Name) -> list[Name]:
+        return sorted(one for one in self.names if one.is_subdomain(name))
+
     def has_name(self, name: Name) -> bool:
         name = name.canonicalize()
         return name in self.names or any(

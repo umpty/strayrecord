@@ -20,7 +20,8 @@ class Service:
     names: re.Pattern[str]
     date: str
     addresses: frozenset[str]
-    page: tuple[str, ...]
+    says: str
+    page: re.Pattern[str] | None
     off: str | None
     is_open: bool
 
@@ -41,7 +42,8 @@ def services() -> tuple[Service, ...]:
             re.compile(rf"(?:.+\.)?(?:{'|'.join(one['names'])})"),
             known["date"],
             frozenset(one.get("addresses", ())),
-            tuple(one.get("page", ())),
+            one.get("says", ""),
+            re.compile(one["page"], re.IGNORECASE) if "page" in one else None,
             one.get("off"),
             one.get("open", False),
         )

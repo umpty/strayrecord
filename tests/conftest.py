@@ -8,10 +8,11 @@ from tests.internet import OWN, OWNER, Internet, start_of, usual
 
 from strayrecord.cli import main
 from strayrecord.command import Outside
+from strayrecord.ranges import SOURCES
 
 RANGES = {
     "version": 1,
-    "dates": {"AWS": "2999-01-01", "Cloudflare": "2999-01-01"},
+    "dates": dict.fromkeys(SOURCES, "2999-01-01"),
     "networks": {
         "4/16": {str((52 << 8) + 17): [["AWS", "eu-west-1", "rented"]]},
         "4/12": {str((172 << 4) + 4): [["Cloudflare", "", "shared"]]},

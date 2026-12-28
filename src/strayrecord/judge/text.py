@@ -69,6 +69,8 @@ def together(parts: Iterator[Judgement], when_none: str) -> Judgement:
         return look_again(
             "; ".join(dict.fromkeys(f"{one.part}: {one.why}" for one in doubtful)),
             tuple(asked for one in doubtful for asked in one.asked),
+            part=", ".join(dict.fromkeys(one.part or "" for one in doubtful)),
+            claim=next((one.claim for one in doubtful if one.claim), None),
         )
     if not every:
         return in_use(f"says that {when_none}")
@@ -91,7 +93,10 @@ def reports(world: World, text: str) -> Iterator[Judgement]:
         part = f"reports to {'?' if name is None else bare(name)}"
         if name is None:
             yield look_again("it is not a name", part=part)
-        elif not world.is_own(name):
+        elif world.is_own(name):
+            if world.zone.find(name) is None:
+                yield replace(follow(world, name), part=part)
+        else:
             sight, problem = look_at(world, name, MX if found[0].lower().startswith("m") else A)
             seen = cannot_tell("exists", sight.asked) if sight else None
             yield replace(problem or seen or cannot_tell("exists"), part=part)

@@ -31,6 +31,10 @@ class Check:
     notes: list[str] = field(default_factory=list)
     stopped: threading.Event = field(default_factory=threading.Event)
 
+    def __post_init__(self) -> None:
+        if self.pages:
+            self.pages.stopped = self.stopped
+
     def resolver(self) -> Resolver:
         wire = self.wire()
         wire.stopped = self.stopped
@@ -46,7 +50,7 @@ class Check:
             if resolver.own_makes_up_names:
                 self.notes.append(
                     "your own resolver says of every name that it exists, "
-                    "so names that only exist inside this network are not recognized"
+                    "so nothing is called stray by its name. Name a good one with --resolver"
                 )
         return {
             id(zone): World(zone, self.mine, self.ranges, resolver, self.pages, obstacle)
@@ -61,6 +65,8 @@ class Check:
         if again:
             self.progress(f"{len(again)} records are looked at again in {self.wait:g} seconds")
             self.stopped.wait(self.wait)
+            if self.pages:
+                self.pages.start_again()
             second = self.round(zones, [work[place] for place in again])
             for place, judgement in zip(again, second, strict=True):
                 first[place] = agreed(first[place], judgement)
@@ -94,7 +100,7 @@ def agreed(first: Judgement, second: Judgement) -> Judgement:
             f"the first time it seemed to be gone ({first.why}), the second time not: {second.why}",
             asked,
         )
-    if first.part != second.part:
+    if (first.part, first.claim) != (second.part, second.claim):
         return look_again(f"two looks saw different things: {first.why}, and {second.why}", asked)
     return replace(second, asked=asked)
 

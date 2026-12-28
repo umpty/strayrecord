@@ -77,12 +77,6 @@ class Judgement:
         return self.verdict is Verdict.STRAY
 
 
-def stray(
-    why: str, asked: tuple[Asked, ...] = (), part: str | None = None, claim: str | None = None
-) -> Judgement:
-    return Judgement(Verdict.STRAY, why, part=part, asked=asked, claim=claim)
-
-
 def in_use(why: str, asked: tuple[Asked, ...] = ()) -> Judgement:
     return Judgement(Verdict.IN_USE, why, asked=asked)
 
@@ -133,6 +127,17 @@ class Zone:
                 return True
             name = name.parent()
         return False
+
+    def used_below(self, top: Name) -> list[Name]:
+        """The names at or below this one that records of the zone lead to."""
+        found = []
+        for record in self.records:
+            data = record.data
+            name = data if isinstance(data, Name) else getattr(data, "target", None)
+            name = name or getattr(data, "exchange", None)
+            if record.kind != "NS" and isinstance(name, Name) and name.is_subdomain(top):
+                found.append(name.canonicalize())
+        return list(dict.fromkeys(found))
 
     def find(self, name: Name) -> list[Record] | None:
         """The records that the zone gives for a name in it, or nothing when it has none."""

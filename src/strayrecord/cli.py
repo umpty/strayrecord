@@ -161,6 +161,17 @@ def run(given: list[str] | None, outside: Outside | None) -> int:
         return error.code
 
 
+def put(text: str) -> None:
+    """Writes the result. Who closes the pipe early has seen enough, and gets the same exit code."""
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except OSError as error:
+        if error.errno != CLOSED_PIPE:
+            raise
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
 def stop(number: int, _: object) -> NoReturn:
     sys.exit(128 + number)
 

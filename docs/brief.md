@@ -26,13 +26,16 @@ Run on 2026-12-28 in a container without a network, against the same small inter
 | [BadDNS](https://github.com/blacklanternsecurity/baddns) 2.5.0 | Used for CNAME, NS and MX, read for the rest | Many modules, among them SPF and DMARC | One name at a time, and it does not read a zone. Called the internal name a possible takeover, and said nothing about the lame delegation and the dead MX. SPF and DMARC need a file from GitHub before they start | Looking inside SPF |
 | [dangling-records-finder](https://github.com/pogao/dangling-records-finder) | Read | Reads a zone file | CNAME to seven services only | |
 | [Ghostbuster](https://github.com/assetnote/ghostbuster) | Read | Compares addresses in Route 53 with those you have at AWS | AWS only | The comparison with a list |
+| [findmytakeover](https://github.com/anirudhbiyani/findmytakeover) 3.2.0 | Read its README | Compares zones with what the accounts at AWS, Azure, Google Cloud, Oracle Cloud and Cloudflare really have, so nobody has to write a list. Also MX, SRV and includes in SPF, services over HTTP, and a baseline | Needs keys that can read all of those accounts, and says that a resource it does not recognize can be reported falsely. It only finds a delegation to name servers of a provider that it inventories. No plain zone files are named, and nothing is said about records that are fine | |
 | [can-i-take-over-xyz](https://github.com/EdOverflow/can-i-take-over-xyz) | Read | The best list of services | A list | What services say about unknown names |
 
 ## What makes this one worth using
 
-1. It says something about every record, also "in use" and "not certain", with the reason. The others only list what they think is wrong, and are silent about what they did not look at.
+1. It says something about every record, also "in use" and "not certain", with the reason. The ones that were run only list what they think is wrong, and are silent about what they did not look at.
 2. It asks for proof. In the test above the others called working, silent and internal names dangling. That is what makes people delete the wrong record.
-3. It looks where signatures do not reach: rented addresses that are not in your list, mail servers, senders in SPF inside other lists, and addresses for reports.
+3. It works from a zone file and a list, and looks where signatures do not reach: rented addresses, mail servers, senders in SPF inside other lists, and addresses for reports.
+
+Who has everything at the large clouds and can hand out keys to read all of it is better off with findmytakeover: an account knows better than a list what still exists. This one needs no key and no cloud, and also works for servers that are rented elsewhere.
 
 Who searches for names of others to take over is better off with dnsReaper or BadDNS, which know more services.
 
@@ -67,7 +70,7 @@ Python: many small checks, and dnspython reads zone files and messages of every 
 | 1000 names at one service with two name servers, of which 100 are gone | under 90 s | `make bench` |
 | Resident memory of that | under 150 MB | `make bench` |
 
-Measured on a worker of GitHub on 2026-12-28: 63 ms, 62 s and 37 MB. The second one is a matter of manners: one server gets at most 20 questions a second.
+Measured on a worker of GitHub on 2026-12-28: 90 ms, 74 s and 37 MB. The second one is a matter of manners: one server gets at most 20 questions a second.
 
 ## Entry points
 
@@ -76,7 +79,7 @@ Measured on a worker of GitHub on 2026-12-28: 63 ms, 62 s and 37 MB. The second 
 | Zone files | At most 256 MB and 250,000 records. No other file is opened. What cannot be read stops the run, with the line |
 | Answers of name servers | Only from the server that was asked, only about its own zone, and only as its own word. Limits on the steps, the aliases, the servers and the depth |
 | Addresses in answers and records | Nothing outside the internet is contacted, so a zone cannot point this at the network it runs in. The own resolver is the exception |
-| Pages of services | One request to the address that was looked up, 256 KB, ten seconds. No redirect |
+| Pages of services | One request in each round to the address that was looked up, 256 KB, ten seconds. A service that is silent three times is not asked again. No redirect |
 | Lists of providers and accounts | Over TLS, at most 64 MB. A redirect is never followed with a key |
 | Keys | From the environment, and in no message. Only GET is used, so a key that can read is enough |
 | Names and texts in the output | Control and invisible characters are written out. A text is named and never shown, because it can hold a token or an address of a person |
@@ -87,6 +90,9 @@ Out of scope: somebody on the path who forges the answers of all name servers of
 ## Choices
 
 - **The way starts at the root.** A resolver can lie, filter and remember old answers. So names are looked up from the root, and the own resolver is only asked for a reason to doubt.
+- **One place says "stray".** `judge/proof.py` holds all doubts, and every check gives its proof there. What one check knows to doubt, no other can forget.
+- **Every server has to agree.** One silent server of a zone is enough for "needs a look". That leaves more to look at, and never calls a record stray on half an answer.
+- **A refused zone is not always a lost zone.** Balancers answer for single names. Only hosts of whole zones are believed without asking those names, by a short list of name patterns in `judge/server.py`.
 - **"In use" needs the list.** A name that exists can belong to somebody else by now, so existing is not enough.
 - **An address needs a list that is called complete.** One forgotten server would otherwise be called stray. This is a word more to type than in the first plan.
 - **A domain is not called "not registered".** A domain on hold does not exist in the DNS either.
