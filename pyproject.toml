@@ -10,7 +10,9 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    "dnspython>=2.8",
+]
 
 [project.urls]
 Repository = "https://github.com/umpty/strayrecord"
@@ -21,6 +23,7 @@ strayrecord = "strayrecord.cli:main"
 [dependency-groups]
 dev = [
     "deptry>=0.25",
+    "hypothesis>=6.177.1",
     "mypy>=2.5",
     "pip-audit>=2.10",
     "pytest>=9",
