@@ -4,8 +4,6 @@
 
 Finds DNS records that point to services you no longer have, for the owner of a zone.
 
-Not released yet.
-
 ## Install and update
 
 ```sh
