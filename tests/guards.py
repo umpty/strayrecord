@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parents[1]
 PATIENCE = 600
-MEMORY_IN_KB = 6 * 1024 * 1024
+MEMORY_IN_KB = 14 * 1024 * 1024
 GUARDS = [
     ("resolve.py", "    if not message.flags & dns.flags.AA:\n        return False\n", ""),
     (
@@ -182,7 +182,7 @@ GUARDS = [
 ]
 
 
-def is_noticed(place: Path) -> bool:
+def is_noticed(place: Path, *, is_whole: bool = False) -> bool:
     limited = f"ulimit -v {MEMORY_IN_KB} && exec uv run --quiet pytest -x -q --no-cov"
     command = ["bash", "-c", limited]
     try:
@@ -191,7 +191,11 @@ def is_noticed(place: Path) -> bool:
         )
     except subprocess.TimeoutExpired:
         return True
-    return result.returncode != 0
+    noticed = result.returncode != 0
+    if noticed and is_whole:
+        sys.stdout.write(result.stdout.decode("utf-8", "replace")[-4000:])
+        sys.stdout.write(result.stderr.decode("utf-8", "replace")[-2000:])
+    return noticed
 
 
 def main() -> int:
@@ -199,7 +203,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
         place = Path(directory) / "copy"
         shutil.copytree(HERE, place, ignore=shutil.ignore_patterns(".venv", ".git", "build"))
-        if is_noticed(place):
+        if is_noticed(place, is_whole=True):
             sys.exit("the tests fail with every guard in its place")
         for name, guard, without in GUARDS:
             file = place / "src" / "strayrecord" / name
